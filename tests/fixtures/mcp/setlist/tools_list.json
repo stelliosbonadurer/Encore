@@ -1,0 +1,615 @@
+{
+ "server": "setlist-mcp",
+ "server_version": "1.2.0",
+ "protocol_version": "2025-11-25",
+ "recorded_at": "2026-11-25T21:07:01.940218+00:00",
+ "tools": [
+  {
+   "name": "setlist_search_artists",
+   "description": "Search setlist.fm for artists by name or MusicBrainz ID. Returns matching artists with their MusicBrainz ID (mbid) \u2014 use that mbid with setlist_get_artist or setlist_get_artist_setlists. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "artistName": {
+      "description": "Artist name to search for",
+      "type": "string"
+     },
+     "artistMbid": {
+      "description": "Artist's MusicBrainz ID (mbid)",
+      "type": "string"
+     },
+     "sort": {
+      "description": "Sort order (sortName = default, or relevance)",
+      "type": "string",
+      "enum": [
+       "sortName",
+       "relevance"
+      ]
+     },
+     "p": {
+      "description": "Result page number (defaults to 1)",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    }
+   }
+  },
+  {
+   "name": "setlist_get_artist",
+   "description": "Get a setlist.fm artist by their MusicBrainz ID (mbid). Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "mbid": {
+      "type": "string",
+      "description": "Artist's MusicBrainz ID (mbid)"
+     }
+    },
+    "required": [
+     "mbid"
+    ]
+   }
+  },
+  {
+   "name": "setlist_get_artist_setlists",
+   "description": "Get an artist's setlists (most recent first) by their MusicBrainz ID (mbid). Paginated via `p`. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "mbid": {
+      "type": "string",
+      "description": "Artist's MusicBrainz ID (mbid)"
+     },
+     "p": {
+      "description": "Result page number (defaults to 1)",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    },
+    "required": [
+     "mbid"
+    ]
+   }
+  },
+  {
+   "name": "setlist_search_setlists",
+   "description": "Search setlist.fm for concert setlists. Filter by any combination of artist, venue, city, country, tour, date, or year (provide at least one). Combine filters to disambiguate \u2014 artistName + date can span multiple cities, so add cityName/cityId or venueName/venueId to pin the exact show. Omit the artist and pass venueName/venueId + date to list EVERY performer at a venue or festival that day. Every result includes songCount, setCount, and hasSongs, so you can skip empty 'stub' setlists (hasSongs: false) without a second fetch. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "artistName": {
+      "description": "Artist name",
+      "type": "string"
+     },
+     "artistMbid": {
+      "description": "Artist's MusicBrainz ID (mbid)",
+      "type": "string"
+     },
+     "venueName": {
+      "description": "Venue name",
+      "type": "string"
+     },
+     "venueId": {
+      "description": "Venue ID",
+      "type": "string"
+     },
+     "cityName": {
+      "description": "City name",
+      "type": "string"
+     },
+     "cityId": {
+      "description": "City's geoId",
+      "type": "string"
+     },
+     "state": {
+      "description": "State name",
+      "type": "string"
+     },
+     "stateCode": {
+      "description": "State code",
+      "type": "string"
+     },
+     "countryCode": {
+      "description": "Country code (ISO 3166-1 alpha-2)",
+      "type": "string"
+     },
+     "tourName": {
+      "description": "Tour name",
+      "type": "string"
+     },
+     "date": {
+      "description": "Event date, ISO yyyy-MM-dd (e.g. 2025-08-28)",
+      "type": "string"
+     },
+     "year": {
+      "description": "Event year",
+      "type": "integer",
+      "minimum": -9007199254740991,
+      "maximum": 9007199254740991
+     },
+     "lastUpdated": {
+      "description": "Only setlists updated on/after this UTC time, ISO yyyy-MM-dd or yyyy-MM-ddTHH:mm:ss",
+      "type": "string"
+     },
+     "p": {
+      "description": "Result page number (defaults to 1)",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    }
+   }
+  },
+  {
+   "name": "setlist_get_setlist",
+   "description": "Get a setlist.fm setlist by its ID, including the full song list and event details. A setlist's songs live in `sets.set[]`; each set may have an `encore` number (1 = first encore) and a `name` (e.g. an acoustic set or a full album). Each `song` may carry: `tape: true` (pre-recorded intro/outro/interlude \u2014 not actually performed), `cover` (the original artist when it is a cover), `with` (a guest performer), and `info` (a note like \"acoustic\" or \"first time live\"). Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "setlistId": {
+      "type": "string",
+      "description": "Setlist ID (e.g. 63de4613)"
+     }
+    },
+    "required": [
+     "setlistId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_get_setlist_version",
+   "description": "Get a specific historical version of a setlist by its version ID. Setlists are wiki-edited; each edit has a version ID returned in a setlist's `versionId` field. A setlist's songs live in `sets.set[]`; each set may have an `encore` number (1 = first encore) and a `name` (e.g. an acoustic set or a full album). Each `song` may carry: `tape: true` (pre-recorded intro/outro/interlude \u2014 not actually performed), `cover` (the original artist when it is a cover), `with` (a guest performer), and `info` (a note like \"acoustic\" or \"first time live\"). Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "versionId": {
+      "type": "string",
+      "description": "Setlist version ID"
+     }
+    },
+    "required": [
+     "versionId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_search_venues",
+   "description": "Search setlist.fm for venues by name and/or location. Returns matching venues with their venue ID \u2014 use it with setlist_get_venue or setlist_get_venue_setlists. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "name": {
+      "description": "Venue name",
+      "type": "string"
+     },
+     "cityName": {
+      "description": "City the venue is in",
+      "type": "string"
+     },
+     "cityId": {
+      "description": "City's geoId",
+      "type": "string"
+     },
+     "state": {
+      "description": "State name",
+      "type": "string"
+     },
+     "stateCode": {
+      "description": "State code",
+      "type": "string"
+     },
+     "country": {
+      "description": "Venue's country",
+      "type": "string"
+     },
+     "p": {
+      "description": "Result page number (defaults to 1)",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    }
+   }
+  },
+  {
+   "name": "setlist_get_venue",
+   "description": "Get a setlist.fm venue by its ID. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "venueId": {
+      "type": "string",
+      "description": "Venue ID"
+     }
+    },
+    "required": [
+     "venueId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_get_venue_setlists",
+   "description": "Get setlists performed at a venue, by venue ID (most recent first). Paginated via `p`. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "venueId": {
+      "type": "string",
+      "description": "Venue ID"
+     },
+     "p": {
+      "description": "Result page number (defaults to 1)",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    },
+    "required": [
+     "venueId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_search_cities",
+   "description": "Search setlist.fm for cities by name and/or location. Returns cities with their geoId \u2014 use it as cityId in setlist_search_setlists / setlist_search_venues, or with setlist_get_city. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "name": {
+      "description": "City name",
+      "type": "string"
+     },
+     "country": {
+      "description": "City's country",
+      "type": "string"
+     },
+     "state": {
+      "description": "State the city lies in",
+      "type": "string"
+     },
+     "stateCode": {
+      "description": "State code the city lies in",
+      "type": "string"
+     },
+     "p": {
+      "description": "Result page number (defaults to 1)",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    }
+   }
+  },
+  {
+   "name": "setlist_get_city",
+   "description": "Get a city by its geoId. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "geoId": {
+      "type": "string",
+      "description": "City's geoId"
+     }
+    },
+    "required": [
+     "geoId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_search_countries",
+   "description": "List all countries supported by setlist.fm, with their ISO country codes. Use a code as countryCode in setlist_search_setlists. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "setlist_get_user",
+   "description": "Get a setlist.fm user's public profile by their userId (their setlist.fm username). Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "userId": {
+      "type": "string",
+      "description": "setlist.fm userId (username)"
+     }
+    },
+    "required": [
+     "userId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_get_user_attended",
+   "description": "Get the concerts a setlist.fm user has marked as attended. Paginated via `p`. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "userId": {
+      "type": "string",
+      "description": "setlist.fm userId (username)"
+     },
+     "p": {
+      "description": "Result page number (defaults to 1)",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    },
+    "required": [
+     "userId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_get_user_edited",
+   "description": "Get the setlists a setlist.fm user has created or edited. Paginated via `p`. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "view": {
+      "description": "Response shape: \"compact\" (default) drops fields the response already carries elsewhere; \"full\" returns every field this server understands. compact strips image/avatar URLs from the response; \"full\" returns Setlist.fm's payload untouched. No field projection: this server has no verified record of which Setlist.fm fields matter, and inventing one would risk dropping a field a caller needs.",
+      "type": "string",
+      "enum": [
+       "compact",
+       "full"
+      ]
+     },
+     "userId": {
+      "type": "string",
+      "description": "setlist.fm userId (username)"
+     },
+     "p": {
+      "description": "Result page number (defaults to 1)",
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    },
+    "required": [
+     "userId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_resolve_concerts",
+   "description": "Resolve many concerts to their setlists in ONE call (instead of 2+ per show). Given up to 24 `{artist, date, city?, venue?}`, returns the best-match setlist for each \u2014 `{setlistId, url, eventDate, artist, venue, city, tour, songCount, hasSongs}` \u2014 plus a `{matched, stubs, tourReferenced, unmatched, pending, errored}` summary. For each: searches artist + date (narrowed by your city/venue), and on a miss falls back to a relevance artist lookup (by mbid) and a punctuation-normalized name so format variants still resolve. `hasSongs: false` flags an empty stub page (no songs logged on setlist.fm). When a show is a stub, if the act toured a repeating set the result also includes a `tourReference` \u2014 a populated setlist from the SAME tour on a different date (with `songs` + its own `url`), clearly labeled as a reference, NOT this exact show (set `tourFallback: false` to skip these extra lookups). Calls are paced to setlist.fm's ~2 req/sec limit; if a big batch can't finish within the time budget the rest come back `pending: true` (re-call with just those) rather than timing out. A concert whose lookup fails upstream comes back with `match: null` and an `error` message (counted in `errored`) while the rest of the batch still resolves \u2014 re-call with just those. A missing or rejected API key (401/403) fails the whole call at once instead, since no concert could resolve. Keep batches \u226424. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "concerts": {
+      "minItems": 1,
+      "maxItems": 24,
+      "type": "array",
+      "items": {
+       "type": "object",
+       "properties": {
+        "artist": {
+         "type": "string",
+         "description": "Artist name"
+        },
+        "date": {
+         "type": "string",
+         "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+         "description": "Event date, ISO yyyy-MM-dd (e.g. 2025-08-28)"
+        },
+        "city": {
+         "description": "City to disambiguate multi-city dates (optional)",
+         "type": "string"
+        },
+        "venue": {
+         "description": "Venue to disambiguate (optional)",
+         "type": "string"
+        }
+       },
+       "required": [
+        "artist",
+        "date"
+       ]
+      },
+      "description": "Concerts to resolve (1\u201324 per call)"
+     },
+     "tourFallback": {
+      "description": "For empty stubs, also fetch a same-tour reference setlist (default true). Set false to skip the extra lookups.",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "concerts"
+    ]
+   }
+  },
+  {
+   "name": "setlist_mark_attended",
+   "description": "Record on YOUR setlist.fm account that you attended a show \u2014 the site's \"I was there\" marker \u2014 by setlist ID. Authenticated via your setlist.fm session \u2014 SETLIST_SESSION_COOKIE, or a signed-in browser tab via the fetchproxy bridge. Idempotent: a no-op if already marked. Reversible with setlist_unmark_attended. Toggles attendance and verifies by re-reading the setlist page. Returns `attended`, `changed` and `verified`. `verified: true` means the page shows the requested state. If `verified` is false, the toggle could not be checked: `attended` holds the state the re-read saw, or null if the page was unreadable, and `changed` is false \u2014 check the show on setlist.fm before reporting success. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "setlistId": {
+      "type": "string",
+      "description": "Setlist ID (e.g. from setlist_search_setlists / resolve_concerts)"
+     }
+    },
+    "required": [
+     "setlistId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_unmark_attended",
+   "description": "Remove a show from YOUR attended list on setlist.fm, by setlist ID (reverses setlist_mark_attended). Authenticated via your setlist.fm session \u2014 SETLIST_SESSION_COOKIE, or a signed-in browser tab via the fetchproxy bridge. Idempotent: a no-op if not currently attended. Reversible with setlist_mark_attended. Removes the attendance and verifies by re-reading the setlist page. Returns `attended`, `changed` and `verified`. `verified: true` means the page shows the requested state. If `verified` is false, the toggle could not be checked: `attended` holds the state the re-read saw, or null if the page was unreadable, and `changed` is false \u2014 check the show on setlist.fm before reporting success. Results include a setlist.fm `url`; when you present this data, cite it as a clickable source link to setlist.fm (their API terms require followable attribution \u2014 no nofollow). If a result has no `url`, link to https://www.setlist.fm instead.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "setlistId": {
+      "type": "string",
+      "description": "Setlist ID to remove from your attended shows"
+     }
+    },
+    "required": [
+     "setlistId"
+    ]
+   }
+  },
+  {
+   "name": "setlist_id_from_url",
+   "description": "Parse the setlist ID out of a setlist.fm setlist URL so you can paste a link instead of hunting for the ID. Returns {setlistId} (the trailing hex token before .html), ready to feed into setlist_get_setlist / setlist_mark_attended. Scoped to /setlist/ pages \u2014 artist (/setlists/) and venue (/venue/) URLs are rejected. Tolerates http/https, with/without www, trailing slash, query/fragment, and a missing .html. Pure local parsing \u2014 no network call. Errors if no ID can be parsed.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {
+     "url": {
+      "type": "string",
+      "description": "A setlist.fm setlist URL, e.g. https://www.setlist.fm/setlist/.../...-4ba8a766.html"
+     }
+    },
+    "required": [
+     "url"
+    ]
+   }
+  },
+  {
+   "name": "setlist_healthcheck",
+   "description": "Confirm the API key is configured and works by calling the setlist.fm countries endpoint. Reports {ok, authenticated, country_count} with a plain-English hint distinguishing \"no key\" vs \"bad key\" vs \"API error\". Read-only.",
+   "inputSchema": {
+    "type": "object",
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "properties": {}
+   }
+  }
+ ]
+}

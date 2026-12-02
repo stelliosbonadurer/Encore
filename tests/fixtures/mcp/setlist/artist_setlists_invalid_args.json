@@ -1,0 +1,19 @@
+{
+ "server": "setlist-mcp",
+ "server_version": "1.2.0",
+ "protocol_version": "2025-11-25",
+ "recorded_at": "2026-11-25T21:07:01.940218+00:00",
+ "tool": "setlist_get_artist_setlists",
+ "arguments": {
+  "mbid": 5
+ },
+ "result": {
+  "isError": true,
+  "content": [
+   {
+    "type": "text",
+    "text": "Input validation error: Invalid arguments for tool setlist_get_artist_setlists: mbid: Invalid input: expected string, received number"
+   }
+  ]
+ }
+}

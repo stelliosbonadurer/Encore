@@ -1,0 +1,8 @@
+{
+  "name": "encore-setlist-mcp-pin",
+  "private": true,
+  "description": "Pinned install of the third-party setlist-mcp server used by Encore",
+  "dependencies": {
+    "setlist-mcp": "1.2.0"
+  }
+}

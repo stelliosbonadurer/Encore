@@ -14,6 +14,10 @@ dependencies = [
     "jsonschema>=4.21",
     # Pinned vector-store runtime; embedding artifact identity is checked separately.
     "chromadb==1.5.9",
+    # Final project, Part 3: official MCP Python SDK (ClientSession over stdio).
+    "mcp==1.29.1",
+    # Final project, Part 5: typed inter-agent messages.
+    "pydantic>=2.7",
 ]
 
 [project.optional-dependencies]

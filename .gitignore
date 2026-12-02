@@ -33,3 +33,8 @@ htmlcov/
 ~$*
 *.tmp
 *.swp
+
+# Final project: MCP server installs (reproduce with `npm ci` from the lockfile)
+node_modules/
+# Multi-agent checkpoints hold run state (never commit)
+checkpoints/

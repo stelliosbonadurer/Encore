@@ -6,6 +6,7 @@ and returns ToolResult. Expected API failures never escape into the agent loop.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID
@@ -15,6 +16,14 @@ from encore.contracts import ToolResult, classify_status, fail, ok
 from encore.playlist_policy import PLAYLIST_PREFIX
 from encore.session_state import SessionEvidence
 from encore.tool_catalog import READ_TOOL_SPECS
+from encore.titles import normalize_title
+
+# get_listened_tracks pages ListenBrainz backwards in pages of this size and
+# stops after MAX_LISTEN_PAGES, so one call can never become unbounded.
+LISTEN_PAGE_SIZE = 1000
+MAX_LISTEN_PAGES = 10
+MAX_LISTEN_WINDOW_DAYS = 30
+MAX_TRACK_ROWS = 200
 
 
 def _valid_mbid(value: str) -> bool:
@@ -64,6 +73,8 @@ class ReadTools:
         client: ApiClient,
         listenbrainz_user: str | None,
         evidence: SessionEvidence | None = None,
+        *,
+        now: Callable[[], float] = time.time,
     ) -> None:
         # The allowlisted client owns all transport and credential behavior.
         self.client = client
@@ -71,6 +82,8 @@ class ReadTools:
         self.listenbrainz_user = listenbrainz_user
         # Share evidence with writes; create a local set for isolated read tests.
         self.evidence = evidence or SessionEvidence()
+        # Clock injection keeps time-window tools deterministic in tests.
+        self._now = now
 
     def get_recent_listens(self, count: int = 25) -> ToolResult:
         """Return compact recent-listen evidence for the configured user."""
@@ -111,6 +124,93 @@ class ReadTools:
                 }
             )
         return ok({"listens": listens})
+
+    def get_listened_tracks(self, days: int, artist: str = "") -> ToolResult:
+        """Summarize every track the user played in the last ``days`` days.
+
+        ``get_recent_listens`` stops at 100 listens, which can cover only a few
+        days. This tool pages backwards with ``max_ts`` until the window is
+        covered, deduplicates by track, and states whether coverage is complete,
+        so the model never has to guess how far back the data goes.
+        """
+        if isinstance(days, bool) or not 1 <= days <= MAX_LISTEN_WINDOW_DAYS:
+            return fail(
+                "input", f"days must be between 1 and {MAX_LISTEN_WINDOW_DAYS}; got {days}."
+            )
+        if not self.listenbrainz_user:
+            return fail("input", "LISTENBRAINZ_USER is not configured.")
+        now = int(self._now())
+        window_start = now - days * 86_400
+        artist_key = artist.strip().casefold()
+        rows: dict[tuple[str, str], dict[str, Any]] = {}
+        listen_count = 0
+        oldest_seen: int | None = None
+        complete = False
+        max_ts: int | None = None
+        for _ in range(MAX_LISTEN_PAGES):
+            params: dict[str, Any] = {"count": LISTEN_PAGE_SIZE}
+            if max_ts is not None:
+                params["max_ts"] = max_ts
+            status, body, _ = self.client.request(
+                "GET",
+                f"{LB_API}/user/{self.listenbrainz_user}/listens",
+                params=params,
+                timeout=SLOW_READ_TIMEOUT_S,
+            )
+            if status != 200:
+                return _api_error("ListenBrainz listens", status)
+            page = body["payload"]["listens"]
+            if not page:
+                # No older listens exist, so the window is fully covered.
+                complete = True
+                break
+            for item in page:
+                listened_at = int(item["listened_at"])
+                oldest_seen = listened_at if oldest_seen is None else min(oldest_seen, listened_at)
+                if listened_at < window_start:
+                    continue
+                metadata = item["track_metadata"]
+                artist_name = metadata.get("artist_name") or ""
+                if artist_key and artist_key not in artist_name.casefold():
+                    continue
+                listen_count += 1
+                track = metadata.get("track_name") or ""
+                key = (artist_name.casefold(), normalize_title(track))
+                row = rows.setdefault(
+                    key,
+                    {
+                        "artist": artist_name,
+                        "track": track,
+                        "normalized_title": key[1],
+                        "recording_mbid": (metadata.get("mbid_mapping") or {}).get(
+                            "recording_mbid"
+                        ),
+                        "plays": 0,
+                        "last_played": listened_at,
+                    },
+                )
+                row["plays"] += 1
+                row["last_played"] = max(row["last_played"], listened_at)
+            if oldest_seen is not None and oldest_seen < window_start:
+                complete = True
+                break
+            # Continue strictly before the oldest listen on this page.
+            max_ts = oldest_seen
+        tracks = sorted(rows.values(), key=lambda row: (-row["plays"], row["normalized_title"]))
+        return ok(
+            {
+                "window_days": days,
+                "window_start": window_start,
+                "window_end": now,
+                "coverage_complete": complete,
+                "covered_back_to": max(window_start, oldest_seen) if oldest_seen else now,
+                "artist_filter": artist.strip() or None,
+                "listen_count": listen_count,
+                "track_count": len(tracks),
+                "tracks_truncated": len(tracks) > MAX_TRACK_ROWS,
+                "tracks": tracks[:MAX_TRACK_ROWS],
+            }
+        )
 
     def get_feedback(self, rating: str, count: int = 25) -> ToolResult:
         """Return explicit love/hate signals; ListenBrainz represents them as +/-1."""

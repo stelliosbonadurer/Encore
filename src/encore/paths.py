@@ -22,6 +22,10 @@ SYSTEM_PROMPT = PROMPTS_DIR / "system_v4.md"
 EVALUATION_DIR = PROJECT_ROOT / "evaluation"
 INJECTIONS_DIR = EVALUATION_DIR / "injections"
 
+# Pinned third-party MCP servers (package.json + package-lock.json; `npm ci`).
+MCP_SERVERS_DIR = PROJECT_ROOT / "mcp_servers"
+SETLIST_MCP_DIR = MCP_SERVERS_DIR / "setlist-mcp"
+
 # Git-ignored runtime state.
 DATA_DIR = PROJECT_ROOT / "data"
 TRACES_DIR = DATA_DIR / "traces"

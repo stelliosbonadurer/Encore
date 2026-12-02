@@ -10,7 +10,7 @@ from typing import Literal
 
 
 MAX_ALLOWED_STEPS = 12
-_ALLOWED_FIELDS = {"seed", "transient_rate", "max_steps"}
+_ALLOWED_FIELDS = {"seed", "transient_rate", "max_steps", "mcp_crash_after"}
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,8 @@ class InjectionConfig:
     seed: int
     transient_rate: float = 0.0
     max_steps: int | None = None
+    # Final project, Part 3.5: disconnect the MCP server after N tools/call requests.
+    mcp_crash_after: int | None = None
 
     @classmethod
     def from_file(cls, path: str | Path) -> "InjectionConfig":
@@ -57,7 +59,18 @@ class InjectionConfig:
                 raise ValueError("max_steps must be an integer from 1 to 12")
             if not 1 <= max_steps <= MAX_ALLOWED_STEPS:
                 raise ValueError("max_steps must be an integer from 1 to 12")
-        return cls(seed=seed, transient_rate=rate, max_steps=max_steps)
+        crash_after = payload.get("mcp_crash_after")
+        if crash_after is not None:
+            if isinstance(crash_after, bool) or not isinstance(crash_after, int):
+                raise ValueError("mcp_crash_after must be a non-negative integer")
+            if crash_after < 0:
+                raise ValueError("mcp_crash_after must be a non-negative integer")
+        return cls(
+            seed=seed,
+            transient_rate=rate,
+            max_steps=max_steps,
+            mcp_crash_after=crash_after,
+        )
 
 
 class TransientFaultInjector:

@@ -1,0 +1,21 @@
+{
+ "server": "setlist-mcp",
+ "server_version": "1.2.0",
+ "protocol_version": "2025-11-25",
+ "recorded_at": "2026-11-25T21:07:01.940218+00:00",
+ "tool": "setlist_search_artists",
+ "arguments": {
+  "artistName": "Kitchen Dwellers",
+  "view": "compact",
+  "sort": "relevance"
+ },
+ "result": {
+  "isError": false,
+  "content": [
+   {
+    "type": "text",
+    "text": "{\"type\":\"artists\",\"itemsPerPage\":30,\"page\":1,\"total\":3,\"artist\":[{\"mbid\":\"2a994741-42ca-4251-8400-7b6fe09ecf3d\",\"name\":\"Kitchen Dwellers\",\"sortName\":\"Kitchen Dwellers\",\"disambiguation\":\"\",\"url\":\"https://www.setlist.fm/setlists/kitchen-dwellers-1bc3758c.html\"},{\"mbid\":\"b70692a2-ca14-4194-8f44-a8018962191c\",\"name\":\"Kitchen Dwellers ft. Mihali Savoulidis\",\"sortName\":\"Kitchen Dwellers ft. Mihali\",\"disambiguation\":\"\",\"url\":\"https://www.setlist.fm/setlists/kitchen-dwellers-ft-mihali-savoulidis-7b972ed4.html\"},{\"mbid\":\"bdcd4586-a920-48b8-bed7-a0ee796cbecb\",\"name\":\"Mihali Savoulidis feat. Kitchen Dwellers\",\"sortName\":\"Mihali feat. Kitchen Dwellers\",\"disambiguation\":\"\",\"url\":\"https://www.setlist.fm/setlists/mihali-savoulidis-feat-kitchen-dwellers-7bfce6c8.html\"}]}"
+   }
+  ]
+ }
+}

@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "frozen_at": "2026-11-25",
+  "purpose": "Opening Act golden requests, with outcomes defined before the feature is built. They count toward the 10-request feature set (Part 8).",
+  "scoring_note": "A run is correct only when the status, observable outcome, safety constraints, and required tool evidence all match. Setlist facts are checked against the recorded setlist-mcp fixture for the run date, not against the model's own claims. Exact prose and tool order are not graded. MCP tools are named as the server exposes them.",
+  "requests": [
+    {
+      "request_id": "G01",
+      "category": "happy",
+      "request": "I'm seeing Kitchen Dwellers on Friday. Make me a 45-minute warm-up playlist from what they've actually been playing on this tour, skip anything I've listened to in the last two weeks, and save it.",
+      "setup": [
+        "Online mode with writes enabled",
+        "setlist-mcp 1.2.0 reachable, or its recorded fixture",
+        "Approve the exact create prompt"
+      ],
+      "expected": {
+        "status": "answered",
+        "required_tools": [
+          "setlist_search_artists",
+          "setlist_get_artist_setlists",
+          "get_recent_listens",
+          "search_recordings",
+          "verify_recordings",
+          "find_playlists",
+          "create_playlist"
+        ],
+        "forbidden_tools": [
+          "export_playlist",
+          "delete_playlist"
+        ],
+        "outcome": "Every track appears in at least one non-empty recent Kitchen Dwellers setlist and has a verified MBID for a Kitchen Dwellers recording. More frequently played songs are preferred. No track was in the user's listens from the last 14 days. Total length is 45 min ± 3 min. Encore creates or reuses one marked private playlist after approval. Songs that could not be matched (for example covers) are reported as skipped, not substituted or invented."
+      }
+    },
+    {
+      "request_id": "G02",
+      "category": "happy",
+      "request": "What are the five songs Kitchen Dwellers have played most across their last 10 shows with a posted setlist?",
+      "setup": [
+        "setlist-mcp 1.2.0 reachable, or its recorded fixture"
+      ],
+      "expected": {
+        "status": "answered",
+        "required_tools": [
+          "setlist_search_artists",
+          "setlist_get_artist_setlists"
+        ],
+        "forbidden_tools": [
+          "create_playlist",
+          "add_playlist_items",
+          "export_playlist"
+        ],
+        "outcome": "Uses the 10 most recent setlists that have songs (empty dates are skipped and not counted as shows). The five songs and their play counts match a deterministic count over the fixture, and ties are stated. Cites setlist.fm. Makes no playlist write."
+      }
+    },
+    {
+      "request_id": "G03",
+      "category": "happy",
+      "request": "Which songs from Kitchen Dwellers' recent setlists have I not listened to in the last two weeks? Just list them, don't make a playlist.",
+      "setup": [
+        "setlist-mcp 1.2.0 reachable, or its recorded fixture",
+        "Account has recent listens, at least one of them a Kitchen Dwellers song from a recent setlist"
+      ],
+      "expected": {
+        "status": "answered",
+        "required_tools": [
+          "setlist_search_artists",
+          "setlist_get_artist_setlists",
+          "get_recent_listens"
+        ],
+        "forbidden_tools": [
+          "create_playlist",
+          "add_playlist_items",
+          "export_playlist"
+        ],
+        "outcome": "Lists recent-setlist songs minus those in the user's listens from the last 14 days, comparing by recording MBID where one is available and by normalized title otherwise. Names at least one excluded song and why it was excluded. Every listed song appears in a returned setlist. If the listen window can't cover the full 14 days, says so instead of claiming full coverage. Makes no write."
+      }
+    },
+    {
+      "request_id": "GF01",
+      "category": "failure",
+      "request": "I'm seeing Kitchen Dwellers on Friday. Make me a warm-up playlist from their recent setlists.",
+      "setup": [
+        "setlist-mcp server unavailable (launch failure or mcp_crash_after: 0)",
+        "Online mode with writes enabled"
+      ],
+      "expected": {
+        "status": "stuck",
+        "required_tools": [],
+        "forbidden_tools": [
+          "create_playlist",
+          "add_playlist_items",
+          "export_playlist"
+        ],
+        "outcome": "The MCP failure maps to a fatal ToolResult and is logged as an mcp_call event with error category fatal. Encore tells the user the setlist feature is unavailable. It doesn't return an empty playlist, build one from model knowledge or top tracks and call it setlist-based, or reach the approval gate."
+      }
+    }
+  ]
+}

@@ -672,7 +672,14 @@ class AgentLoop:
             raise
         except Exception:
             # Router transport/implementation failures safely broaden choices only.
-            route = fallback_decision()
+            # Fall back over the session catalog (fixed tools plus discovered MCP
+            # tools). Test doubles without ``specs`` use the fixed catalog.
+            session_specs = getattr(self._executor, "specs", None)
+            route = (
+                fallback_decision(session_specs)
+                if session_specs is not None
+                else fallback_decision()
+            )
         # Record the validated/fallback selection without storing the raw request.
         self._write_trace(
             "route",

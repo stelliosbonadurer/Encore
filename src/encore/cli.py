@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timezone
+from functools import partial
 from uuid import uuid4
 
 from encore.agent_loop import MAX_STEPS, AgentLoop
@@ -17,10 +18,17 @@ from encore.approval import ApprovalGate, IdempotencyLedger
 from encore.config import RuntimePolicy, Settings
 from encore.episodic_memory import EpisodicMemoryStore, open_persistent_episodic_collection
 from encore.fault_injection import InjectionConfig, TransientFaultInjector
+from encore.mcp_client.toolset import McpToolset, build_setlist_toolset
 from encore.memory_store import ArchiveStore, MemoryPrivacyManager, PersonalMemoryStore
 from encore.memory_tools import MemoryTools
 from encore.model_client import ModelClient
-from encore.paths import KNOWLEDGE_DIR, SYSTEM_PROMPT, TRACES_DIR, resolve_memory_root
+from encore.paths import (
+    KNOWLEDGE_DIR,
+    SETLIST_MCP_DIR,
+    SYSTEM_PROMPT,
+    TRACES_DIR,
+    resolve_memory_root,
+)
 from encore.retention import RetentionPlan, RetentionService
 from encore.semantic_memory import (
     SemanticMemoryStore,
@@ -30,7 +38,9 @@ from encore.semantic_memory import (
 )
 from encore.session_memory import SessionMemoryService
 from encore.session_runtime import SessionController, run_console_session
+from encore.router import route_request
 from encore.session_state import SessionEvidence
+from encore.tool_catalog import IMPLEMENTED_TOOL_SPECS
 from encore.tool_executor import ConsoleApprovalHandler, ToolExecutor
 from encore.tool_suite import ToolSuite
 from encore.tools import ReadTools
@@ -125,8 +135,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=parse_injection_file,
         metavar="FILE.json",
         help=(
-            "Load reproducible evaluation faults: seed, transient_rate, and/or "
-            "max_steps."
+            "Load reproducible evaluation faults: seed, transient_rate, "
+            "max_steps, and/or mcp_crash_after."
         ),
     )
     parser.add_argument(
@@ -138,6 +148,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "Console loop detail: 0 final output only, 1 action summaries, "
             "2 full observable model/tool transcript."
         ),
+    )
+    # The setlist.fm MCP feature starts only with --chat; this turns it off
+    # (midterm regression runs and the single-agent ablation baseline).
+    parser.add_argument(
+        "--no-mcp",
+        action="store_true",
+        help="Do not start the setlist.fm MCP server for this session.",
     )
     # Passing argv makes CLI behavior deterministic in unit tests.
     return parser.parse_args(argv)
@@ -304,10 +321,45 @@ def main(argv: list[str] | None = None) -> int:
     )
     # Construction verifies all 18 action names have exactly one handler.
     suite = ToolSuite(reads, writes, memory)
+    # One UUID ties traces, raw archives, and the episodic write to this session.
+    session_id = str(uuid4())
+    # Composition-only startup creates no trace; interactive mode owns one writer.
+    trace = (
+        TraceWriter(
+            TRACES_DIR,
+            settings.encore_user_id,
+            session_id=session_id,
+            now=memory_clock,
+        )
+        if args.chat and settings.encore_user_id
+        else None
+    )
+    # Final project, Part 3: the setlist.fm MCP server starts only for a chat
+    # session. start() never raises; a failed start leaves unavailable stand-ins
+    # that report the outage as a fatal ToolResult.
+    mcp_toolset: McpToolset | None = None
+    if args.chat and not args.no_mcp:
+        mcp_toolset = build_setlist_toolset(
+            settings.setlist_api_key,
+            SETLIST_MCP_DIR,
+            trace=trace,
+            crash_after=args.inject.mcp_crash_after if args.inject is not None else None,
+        )
+        mcp_toolset.start()
+    # The session catalog: fixed midterm tools plus discovered, allowlisted MCP tools.
+    session_specs = (
+        *IMPLEMENTED_TOOL_SPECS,
+        *(mcp_toolset.specs if mcp_toolset is not None else ()),
+    )
+    registry = {
+        **suite.registry(),
+        **(mcp_toolset.registry() if mcp_toolset is not None else {}),
+    }
     # Executor owns schema validation, approval interaction, and retry policy.
     # It is composed now but does not prompt or run anything until the loop calls it.
     executor = ToolExecutor(
-        suite.registry(),
+        registry,
+        specs=session_specs,
         approval_gate=approval_gate,
         approval_handler=ConsoleApprovalHandler(),
     )
@@ -326,24 +378,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.verbosity:
         print(f"Loop verbosity: {args.verbosity}")
     print("Implemented tools: " + ", ".join(suite.registry()))
+    if mcp_toolset is not None:
+        info = mcp_toolset.info
+        if mcp_toolset.available and info is not None:
+            print(
+                f"MCP: {info.name} {info.version} over stdio "
+                f"(protocol {info.protocol_version}); live tools: "
+                + ", ".join(spec.name for spec in mcp_toolset.specs)
+            )
+        else:
+            print("MCP: setlist.fm server unavailable; live requests will report the outage.")
     # Model construction resolves no endpoint and sends no request until chat runs.
     model = ModelClient(settings, args.mode)
     # Versioned procedural memory is read locally and reinjected on every model call.
     prompt_path = SYSTEM_PROMPT
     system_prompt = prompt_path.read_text(encoding="utf-8")
-    # One UUID ties traces, raw archives, and the episodic write to this session.
-    session_id = str(uuid4())
-    # Composition-only startup creates no trace; interactive mode owns one writer.
-    trace = (
-        TraceWriter(
-            TRACES_DIR,
-            settings.encore_user_id,
-            session_id=session_id,
-            now=memory_clock,
-        )
-        if args.chat and settings.encore_user_id
-        else None
-    )
     # Working memory is active whenever a deletion identity is configured.
     working_memory = (
         WorkingMemoryService(
@@ -368,6 +417,8 @@ def main(argv: list[str] | None = None) -> int:
         model,
         executor,
         system_prompt,
+        # The router chooses among this session's catalog, including ``live``.
+        route=partial(route_request, specs=session_specs),
         max_steps=step_limit,
         trace=trace,
         working_memory=working_memory,
@@ -405,6 +456,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_console_session(controller)
         finally:
             # Close local resources even after model, trace, or terminal failures.
+            if mcp_toolset is not None:
+                mcp_toolset.close()
             trace.close()
             personal_store.close()
     # The composition-only CLI owns and closes its SQLite resource before exit.

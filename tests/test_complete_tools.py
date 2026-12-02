@@ -59,6 +59,8 @@ def test_all_part3_tools_have_schemas_and_all_actions_have_handlers():
     )
     required_actions = {
         "get_recent_listens",
+        # Final project: full time-window listens for "skip recent plays".
+        "get_listened_tracks",
         "get_feedback",
         "search_recordings",
         "lookup_artist",
@@ -82,7 +84,7 @@ def test_all_part3_tools_have_schemas_and_all_actions_have_handlers():
         *required_actions,
         "final_answer",
     }
-    assert len(IMPLEMENTED_TOOL_SPECS) == 18
+    assert len(IMPLEMENTED_TOOL_SPECS) == 19
     assert FINAL_ANSWER_SPEC.name == "final_answer"
 
 

@@ -130,6 +130,11 @@ class ToolExecutor:
                 f"executor registry mismatch; missing={missing}, extra={extra}"
             )
 
+    @property
+    def specs(self) -> tuple[ToolSpec, ...]:
+        """Return the model-visible specs this executor can run, in catalog order."""
+        return tuple(self._specs.values())
+
     @staticmethod
     def _decode_arguments(arguments: dict[str, Any] | str) -> dict[str, Any]:
         """Return a detached, strict-JSON dictionary from model output."""
@@ -250,8 +255,12 @@ class ToolExecutor:
         # Retry metadata begins empty and grows only after transient read failures.
         delays: list[float] = []
         attempts = 0
+        # A spec may lower (never raise) the retry budget, e.g. MCP reads retry once.
+        max_retries = self._max_retries
+        if spec.max_retries is not None:
+            max_retries = min(max_retries, spec.max_retries)
         # Initial attempt plus max_retries gives three total attempts by default.
-        for attempt_index in range(self._max_retries + 1):
+        for attempt_index in range(max_retries + 1):
             attempts += 1
             try:
                 if spec.requires_approval:
@@ -289,7 +298,7 @@ class ToolExecutor:
             if spec.requires_approval:
                 break
             # Stop when this was the final permitted attempt.
-            if attempt_index >= self._max_retries:
+            if attempt_index >= max_retries:
                 break
             # Choose, record, and apply full-jitter delay before the next attempt.
             delay = self._delay_for_retry(attempt_index)

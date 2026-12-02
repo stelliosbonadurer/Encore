@@ -72,7 +72,7 @@ def test_router_repairs_measured_memory_and_clarification_misroutes():
 def test_catalog_and_registry_have_exactly_the_same_implemented_names():
     registry = ReadTools(QueueClient(), "student").registry()
     assert tuple(registry) == tuple(spec.name for spec in READ_TOOL_SPECS)
-    assert len(registry) == 9
+    assert len(registry) == 10  # midterm 9 + get_listened_tracks
     assert all(callable(handler) for handler in registry.values())
 
 

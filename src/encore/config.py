@@ -31,6 +31,9 @@ class Settings:
     local_llm_model_expensive: str | None
     # Personal-memory location is configurable so tests never touch real stores.
     memory_dir: str = "memory"
+    # Final project: free non-commercial setlist.fm key, passed only to the
+    # setlist-mcp child process and never to a model, trace, or memory store.
+    setlist_api_key: str | None = None
 
     @classmethod
     def from_environment(cls) -> "Settings":
@@ -59,6 +62,7 @@ class Settings:
             local_llm_model_cheap=os.getenv("LOCAL_LLM_MODEL_CHEAP"),
             local_llm_model_expensive=os.getenv("LOCAL_LLM_MODEL_EXPENSIVE"),
             memory_dir=os.getenv("ENCORE_MEMORY_DIR", "memory"),
+            setlist_api_key=os.getenv("SETLIST_API_KEY") or None,
         )
 
 

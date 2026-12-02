@@ -32,6 +32,10 @@ TraceEvent = Literal[
     "memory_write",
     "compress",
     "final",
+    # Final project, Part 3: MCP lifecycle and audit events.
+    "mcp_init",
+    "mcp_list",
+    "mcp_call",
 ]
 
 # Each category accepts only fields needed to audit the corresponding behavior.
@@ -86,6 +90,43 @@ EVENT_FIELDS: dict[str, frozenset[str]] = {
             "steps",
             "model_calls",
             "tool_calls",
+        }
+    ),
+    # MCP events carry the server identity negotiated at initialize so every
+    # MCP record in a trace names the exact server, version, and protocol.
+    "mcp_init": frozenset(
+        {
+            "mcp_server",
+            "mcp_server_version",
+            "mcp_protocol_version",
+            "transport",
+            "success",
+            "error",
+            "latency_ms",
+        }
+    ),
+    "mcp_list": frozenset(
+        {
+            "mcp_server",
+            "mcp_server_version",
+            "mcp_protocol_version",
+            "discovered_count",
+            "allowed",
+            "filtered_count",
+            "missing",
+        }
+    ),
+    "mcp_call": frozenset(
+        {
+            "mcp_server",
+            "mcp_server_version",
+            "mcp_protocol_version",
+            "tool",
+            "args",
+            "success",
+            "error_category",
+            "message",
+            "elapsed_ms",
         }
     ),
 }

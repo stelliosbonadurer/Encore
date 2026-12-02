@@ -10,7 +10,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-Domain = Literal["listening", "catalog", "discovery", "library", "memory", "control"]
+Domain = Literal[
+    "listening", "catalog", "discovery", "library", "memory", "live", "control"
+]
 
 
 @dataclass(frozen=True)
@@ -33,6 +35,9 @@ class ToolSpec:
     # Approval is execution metadata. It is intentionally absent from
     # ``openai_schema`` so a model cannot authorize its own side effect.
     requires_approval: bool = False
+    # Optional per-tool cap on executor retries. ``None`` keeps the executor's
+    # default. MCP reads use 1 (Part 3.3: retry a read once with backoff).
+    max_retries: int | None = None
 
     def openai_schema(self) -> dict[str, Any]:
         """Wrap the neutral ToolSpec in OpenAI-compatible function format."""
@@ -77,6 +82,26 @@ READ_TOOL_SPECS = (
         "use this when asking what the user explicitly loved or hated; use "
         "get_feedback instead.",
         _object({"count": {"type": "integer", "minimum": 1, "maximum": 100}}),
+    ),
+    # Final project: a complete time window. get_recent_listens stops at 100
+    # listens (about 2.5 days for this account), which made "skip what I played
+    # in the last two weeks" silently incomplete.
+    ToolSpec(
+        "get_listened_tracks",
+        "listening",
+        "Summarize every track the configured user played in the last N days "
+        "(1 to 30), optionally only for one artist. Returns one row per track with "
+        "play counts, a normalized_title for matching ('Timebomb - Live' and "
+        "'Timebomb' share one), and coverage_complete. Prefer this to exclude or "
+        "check recent plays over a time window. Do not use this for the latest "
+        "few listens; use get_recent_listens instead.",
+        _object(
+            {
+                "days": {"type": "integer", "minimum": 1, "maximum": 30},
+                "artist": {"type": "string", "maxLength": 200},
+            },
+            "days",
+        ),
     ),
     # Feedback is a stronger explicit taste signal than mere playback. The enum
     # prevents the model from inventing unsupported sentiment categories.

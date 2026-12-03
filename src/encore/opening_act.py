@@ -127,6 +127,33 @@ class OpeningActStore:
         """Keep one listening window with all of its rows."""
         self.histories.append(history)
 
+    def snapshot(self) -> dict[str, Any]:
+        """Return the fetched data as JSON; rankings are recomputed from it."""
+        return {
+            "setlist_pages": {
+                artist: {str(number): page for number, page in pages.items()}
+                for artist, pages in self.setlist_pages.items()
+            },
+            "rankings": {
+                artist: ranking.shows_requested for artist, ranking in self.rankings.items()
+            },
+            "histories": self.histories,
+        }
+
+    def restore(self, snapshot: dict[str, Any]) -> None:
+        """Load a snapshot. Matches are dropped, because only a later stage uses them."""
+        self.setlist_pages = {
+            artist: {int(number): page for number, page in pages.items()}
+            for artist, pages in snapshot["setlist_pages"].items()
+        }
+        self.rankings = {
+            artist: rank_songs(self.recent_setlists(artist), shows)
+            for artist, shows in snapshot["rankings"].items()
+        }
+        self.catalogue_pages = {}
+        self.matches = {}
+        self.histories = list(snapshot["histories"])
+
     def recent_setlists(self, artist: str) -> list[dict[str, Any]]:
         """Return setlists with songs, newest first, from consecutive pages.
 

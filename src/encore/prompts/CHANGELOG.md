@@ -1,5 +1,19 @@
 # Prompt changelog
 
+## supervisor_v3
+
+- A worker is chosen by having a task; the separate worker list is gone. With v2 the model
+  listed the playlist worker with an empty task, code rejected that, and the retry invented one.
+
+## supervisor_v2
+
+- The playlist worker only for a wanted playlist or draft. In the first live runs v1 chose it
+  for "just list them, don't make a playlist".
+
+## supervisor_v1, worker_setlist_v1, worker_listening_v1, worker_playlist_v1
+
+- Added the supervisor's planning prompt and one short prompt per worker (Part 5).
+
 ## reflexion_v2
 
 - Correct the failed call first; no listening, feedback or playlist reads unless the request

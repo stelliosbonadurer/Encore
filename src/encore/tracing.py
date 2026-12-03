@@ -13,7 +13,8 @@ import json
 import os
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
@@ -43,6 +44,11 @@ TraceEvent = Literal[
     # Final project, Part 2B: a note after a failure, and a note that was not followed.
     "reflection",
     "reflection_ignored",
+    # Final project, Part 5: the supervisor's plan, messages, and saved stages.
+    "plan",
+    "agent_msg",
+    "checkpoint",
+    "resume",
 ]
 
 # Each category accepts only fields needed to audit the corresponding behavior.
@@ -152,6 +158,14 @@ EVENT_FIELDS: dict[str, frozenset[str]] = {
         }
     ),
     "reflection_ignored": frozenset({"tool", "args", "attempt"}),
+    # One line per proposed plan; ``accepted`` is code's decision.
+    "plan": frozenset({"attempt", "in_scope", "workers", "save", "accepted", "reason"}),
+    # One line per message; ``valid`` is false when the boundary rejected it.
+    "agent_msg": frozenset(
+        {"kind", "sender", "recipient", "message_id", "valid", "status", "error", "steps"}
+    ),
+    "checkpoint": frozenset({"stage", "operation", "steps_used"}),
+    "resume": frozenset({"skipped", "steps_used"}),
     # MCP events carry the server identity negotiated at initialize so every
     # MCP record in a trace names the exact server, version, and protocol.
     "mcp_init": frozenset(
@@ -271,6 +285,9 @@ class TraceWriter:
         self._now = now
         # Request ID remains absent until AgentLoop begins one user request.
         self._request_id: str | None = None
+        # Set only inside a multi-agent run (``agent_context``).
+        self._run_id: str | None = None
+        self._agent: str | None = None
         # One lock preserves complete lines if UI and callbacks later share a writer.
         self._lock = threading.Lock()
         self._closed = False
@@ -287,12 +304,27 @@ class TraceWriter:
         # Line buffering flushes every newline without requiring callers to remember.
         self._file = os.fdopen(descriptor, "a", encoding="utf-8", buffering=1)
 
+    @property
+    def request_id(self) -> str | None:
+        """Return the correlation UUID of the current request."""
+        return self._request_id
+
     def start_request(self, request_id: str | None = None) -> str:
         """Set the correlation UUID attached to subsequent session events."""
         # UUID validation prevents arbitrary values from entering the trace envelope.
         parsed = UUID(request_id) if request_id is not None else uuid4()
         self._request_id = str(parsed)
         return self._request_id
+
+    @contextmanager
+    def agent_context(self, run_id: str, agent: str) -> Iterator[None]:
+        """Label every event written inside the block with one run and agent."""
+        outer = self._run_id, self._agent
+        self._run_id, self._agent = str(UUID(run_id)), agent
+        try:
+            yield
+        finally:
+            self._run_id, self._agent = outer
 
     def write(self, event: TraceEvent, **fields: Any) -> None:
         """Validate, sanitize, and durably append one compact JSON object."""
@@ -312,6 +344,9 @@ class TraceWriter:
         }
         if self._request_id is not None:
             record["request_id"] = self._request_id
+        if self._run_id is not None:
+            record["run_id"] = self._run_id
+            record["agent"] = self._agent
         # Sanitization occurs before strict encoding and before acquiring the lock.
         record.update({name: _sanitize(value, key=name) for name, value in fields.items()})
         # allow_nan=False keeps every physical line valid portable JSON.

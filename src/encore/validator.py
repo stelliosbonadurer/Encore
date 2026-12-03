@@ -331,10 +331,8 @@ def build_facts(observations: tuple[Any, ...], answer: str) -> dict[str, Any]:
         facts["draft"] = _draft_facts(draft, answer)
     listened = _latest(observations, LISTENED_TOOL)
     if listened is not None:
-        # A draft already says which songs it dropped, so the full list is not needed.
-        facts["listening"] = _listening_facts(
-            listened, ranked if draft is None else [], answer
-        )
+        # Kept with a draft too: a list request may get one it did not ask for (F20).
+        facts["listening"] = _listening_facts(listened, ranked, answer)
     others = _other_results(observations)
     if others:
         facts["other_results"] = others
@@ -375,7 +373,11 @@ def _omissions(
                 ("R2", f"it leaves out {unnamed} of the {unplayed['count']} songs asked for.")
             )
     draft = facts.get("draft")
-    if not checklist["presents_a_playlist_or_track_plan"]:
+    # A list of songs the user asked for is not a plan, whatever the judge ticked (F21).
+    if (
+        checklist["user_asked_for_a_full_song_list"]
+        or not checklist["presents_a_playlist_or_track_plan"]
+    ):
         return found
     if draft is None:
         # A setlist playlist comes from the fit tool. One saved without it was approved

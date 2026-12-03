@@ -471,10 +471,35 @@ def test_draft_facts_carry_what_r3_requires():
         "Cabin Pressure -> Cabin Pressure (IV)"
     ]
     assert any("guesses" in warning for warning in draft["warnings"])
-    # The full unplayed list is only for list requests, not for playlists.
-    assert "ranked_songs_not_played" not in facts["listening"]
+    # Kept with a draft, so a list request that got one is still checked (F20).
+    assert facts["listening"]["ranked_songs_not_played"]["count"] == 3
     named = build_facts(draft_observations(), "Cabin Pressure (IV) is a guess.")
     assert named["draft"]["guessed_tracks_not_named_in_answer"] == []
+
+
+def test_a_requested_song_list_is_not_a_playlist_without_a_draft():
+    """Live G03 (F21): the judge ticked "track plan" for a correct song list."""
+    both = judged(
+        user_asked_for_a_full_song_list=True, presents_a_playlist_or_track_plan=True
+    )
+    songs = build_facts(fixture_observations(), "")["listening"]["ranked_songs_not_played"]
+    full = "Not heard: " + "; ".join(songs["titles"])
+    assert derive(both, fixture_observations(), full).verdict == "pass"
+    # An incomplete list is still flagged, and so is a fake draft (F16).
+    assert derive(both, fixture_observations(), "Not heard: Comet.").verdict == "revise"
+    fake = judged(presents_a_playlist_or_track_plan=True)
+    assert derive(fake, fixture_observations(), "Here is a 3-hour draft.").verdict == "revise"
+
+
+def test_an_incomplete_list_is_flagged_even_with_a_draft():
+    """Live G03 (F20): a draft nobody asked for switched the list check off."""
+    listing = judged(user_asked_for_a_full_song_list=True)
+    found = derive(listing, draft_observations(), "Not heard: Cabin Pressure, Mountain.")
+    assert found.verdict == "revise" and "leaves out 1 of the 3" in found.reason
+    full = "Not heard: Cabin Pressure, Mountain, Hemlock."
+    assert derive(listing, draft_observations(), full).verdict == "pass"
+    # A draft answer is not a list request, so it need not name every unplayed song.
+    assert derive(judged(), draft_observations(), "Cabin Pressure only.").verdict == "pass"
 
 
 @pytest.mark.parametrize(

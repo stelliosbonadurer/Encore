@@ -39,7 +39,7 @@ python -m encore online --chat
 python -m encore online --chat --allow-writes
 
 # Turn one agent pattern off for an ablation
-python -m encore online --chat --disable validator   # or: --disable reflexion
+python -m encore online --chat --disable validator   # or: reflexion, multiagent
 
 # Reproducible evaluation fault injection
 python -m encore online --chat \
@@ -234,6 +234,53 @@ through `setlist-mcp`, `rank_setlist_songs`, `match_setlist_songs`,
   to memory, and the model sees setlist data only as delimited untrusted text: one short
   line per show, while the session keeps the full page for counting and matching.
 
+## Supervisor and workers
+
+A setlist request is planned by a supervisor and run by workers with few tools each. Other
+requests, and setlist requests outside the workers' scope (exports, edits, feedback), go to
+the single agent unchanged.
+
+```
+user -> router -> supervisor (no tools): plan, check, answer
+                     |-- setlist    search, fetch, rank          required
+                     |-- listening  get_listened_tracks          optional
+                     '-- playlist   match, fit, verify,          required
+                                    find, create, add            (if planned)
+answer -> validator -> user
+```
+
+- **Plan:** one model call chooses workers and writes their tasks. Code rejects a bad plan
+  (retried once), fixes the order, and adds `listening` to any playlist. No plan after that
+  means the single agent.
+- **Workers:** the same agent loop with its own short prompt and tool set, stopped before
+  its final answer. They see no past-session memories. Code builds each report from the
+  tool results and decides from them whether the worker's goal was reached.
+- **Messages:** every message is a versioned Pydantic model (`agent_messages.py`), checked
+  when sent and when received. A malformed one is logged and the worker counts as failed.
+  A worker cannot report a tool it does not have. Messages flow only between the supervisor
+  and a worker (a DAG). Workers share fetched data through a code-owned, per-run store.
+- **Fault tolerance:** if a required worker fails, the run ends with a structured error and
+  `stuck`. If `listening` fails, the run continues: a draft is built without leaving out
+  recent plays, saving is blocked in code, and the answer is `answered_low_confidence`.
+- **Budget:** 18 steps shared by all workers. Exhaustion is `budget_exceeded`; no worker
+  starts after it.
+- **Ownership:** only the playlist worker has write tools, so only it can request approval.
+  It gets them only if the plan says to save. Only session close writes episodic memory.
+- **Checkpoints:** each finished stage is saved in one private JSON file per run, under
+  `checkpoints/` in the memory folder. The file holds listening history, so it is deleted
+  when the run completes, and `--forget` deletes the rest. `--resume RUN_ID` continues an
+  unfinished run from its first unfinished stage, on the same day only; finished stages are
+  never replayed. `create_playlist` never creates a second playlist with the same title, so
+  a resumed run cannot duplicate one.
+
+```bash
+python -m encore online --chat --resume RUN_ID
+```
+
+Trace events: `plan`, `agent_msg`, `checkpoint`, `resume`. Every event of a multi-agent run
+carries `run_id` and `agent`. `--disable multiagent` turns it off. The evaluation runner
+does not use it.
+
 ## Reflexion
 
 After a recoverable failure a cheap model writes one short `[REFLECTION]` note on what
@@ -321,6 +368,9 @@ All modules live in `src/encore/`.
 | `mcp_client/` | setlist-mcp connection, allowlist, short setlist text, untrusted wrapping, error mapping |
 | `tracing.py` | Sanitized rubric-facing JSONL traces |
 | `validator.py` | Facts and one-call check of the final answer |
+| `supervisor.py` | Plans setlist requests, runs the workers, writes the answer |
+| `agent_messages.py` | Typed messages, each worker's tools, fault-tolerance policy |
+| `checkpoints.py` | Saved stages of unfinished runs, for `--resume` |
 | `reflexion.py` | When a failure gets a note, and the one-call note |
 | `structured_output.py` | Shared strict parser for forced model calls |
 
@@ -334,7 +384,7 @@ final answer (at most 4,000 characters) and, for a warm-up playlist, the compute
 name songs you play. `--forget` does not delete trace files in `data/traces/`.
 
 `--forget` deletes the configured user's hot state, preferences, episodic
-summaries, and archived compressed turns. Semantic documentation is public and
+summaries, archived compressed turns, and saved runs. Semantic documentation is public and
 is retained. The deletion coordinator has no music-service client, so it cannot
 alter ListenBrainz or Spotify data.
 

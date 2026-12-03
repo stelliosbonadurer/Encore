@@ -40,6 +40,8 @@ from encore.working_memory import WorkingMemoryService
 
 # Twelve model action steps is the assignment's deterministic runaway guard.
 MAX_STEPS = 12
+# A worker's placeholder: the supervisor writes the real answer.
+ACTION_ONLY_ANSWER = "(action phase only)"
 INVALID_FINAL_DIAGNOSTIC = (
     "The expensive model returned an invalid final_answer payload. "
     "Try a model with reliable tool-calling support."
@@ -140,6 +142,9 @@ class AgentResult:
     validator_revisions: int = 0
     # Reflexion notes asked for (Part 8 results column).
     reflections: int = 0
+    # Workers that ran in a multi-agent run, and whether it was resumed.
+    agents: tuple[str, ...] = ()
+    resumed: bool = False
 
 
 # Injection keeps router behavior independently testable without network calls.
@@ -856,6 +861,30 @@ class AgentLoop:
         )
         return payload, model_calls, MAX_REVISIONS
 
+    def route(
+        self, request: str, prior_conversation: tuple[dict[str, Any], ...] = ()
+    ) -> RouteDecision:
+        """Classify one request once, with a safe fallback."""
+        try:
+            # The router runs once; tools are never broadened mid-request by the model.
+            return self._route(
+                self._routing_request(request, prior_conversation),
+                self._client,
+            )
+        except TraceWriteError:
+            # Never replace an observability failure with an unrecorded fallback route.
+            raise
+        except Exception:
+            # Router transport/implementation failures safely broaden choices only.
+            # Fall back over the session catalog (fixed tools plus discovered MCP
+            # tools). Test doubles without ``specs`` use the fixed catalog.
+            session_specs = getattr(self._executor, "specs", None)
+            return (
+                fallback_decision(session_specs)
+                if session_specs is not None
+                else fallback_decision()
+            )
+
     def run(
         self,
         request: str,
@@ -863,8 +892,14 @@ class AgentLoop:
         retrieved_memories: tuple[dict[str, Any], ...] = (),
         prior_conversation: tuple[dict[str, Any], ...] = (),
         request_id: str | None = None,
+        route: RouteDecision | None = None,
+        action_only: bool = False,
     ) -> AgentResult:
-        """Execute one user request within the route, tool, and step boundaries."""
+        """Execute one user request within the route, tool, and step boundaries.
+
+        A supervisor passes a fixed ``route`` to skip routing, and ``action_only`` to
+        stop before the final answer, which it writes itself with ``finish``.
+        """
         # Correlation starts before routing so its LLM call shares the request ID.
         if self._trace is not None:
             self._trace.start_request(request_id)
@@ -876,7 +911,8 @@ class AgentLoop:
         # end-of-request ordering. Front-loading removes its duplicate at call time.
         history.append({"role": "user", "content": request})
         # Counters are explicit so later traces do not infer behavior from messages.
-        model_calls = 1  # Routing is one cheap-model decision attempt.
+        # Routing is one cheap-model decision attempt, unless it was done before.
+        model_calls = 1 if route is None else 0
         tool_calls = 0
         steps = 0
         observations: list[ToolObservation] = []
@@ -895,25 +931,8 @@ class AgentLoop:
         # Disable further attempts for this request and continue with raw evidence.
         compression_disabled = False
 
-        try:
-            # The router runs once; tools are never broadened mid-request by the model.
-            route = self._route(
-                self._routing_request(request, prior_conversation),
-                self._client,
-            )
-        except TraceWriteError:
-            # Never replace an observability failure with an unrecorded fallback route.
-            raise
-        except Exception:
-            # Router transport/implementation failures safely broaden choices only.
-            # Fall back over the session catalog (fixed tools plus discovered MCP
-            # tools). Test doubles without ``specs`` use the fixed catalog.
-            session_specs = getattr(self._executor, "specs", None)
-            route = (
-                fallback_decision(session_specs)
-                if session_specs is not None
-                else fallback_decision()
-            )
+        if route is None:
+            route = self.route(request, prior_conversation)
         # Record the validated/fallback selection without storing the raw request.
         self._write_trace(
             "route",
@@ -1446,6 +1465,58 @@ class AgentLoop:
         if not signaled_final and forced_status is None and steps >= self._max_steps:
             forced_status = "budget_exceeded"
 
+        if action_only:
+            return AgentResult(
+                status=forced_status or "answered",
+                answer=ACTION_ONLY_ANSWER,
+                confidence="low",
+                sources=(),
+                route=route,
+                steps=steps,
+                model_calls=model_calls,
+                tool_calls=tool_calls,
+                observations=tuple(observations),
+                conversation=(),
+                reflections=reflections.attempts,
+            )
+        return self.finish(
+            request,
+            route=route,
+            history=history,
+            observations=observations,
+            forced_status=forced_status,
+            retrieved_memories=retrieved_memories,
+            prior_conversation=prior_conversation,
+            steps=steps,
+            model_calls=model_calls,
+            tool_calls=tool_calls,
+            reflections=reflections,
+        )
+
+    def finish(
+        self,
+        request: str,
+        *,
+        route: RouteDecision,
+        history: list[dict[str, Any]],
+        observations: list[ToolObservation],
+        forced_status: TerminationStatus | None,
+        retrieved_memories: tuple[dict[str, Any], ...],
+        prior_conversation: tuple[dict[str, Any], ...],
+        steps: int,
+        model_calls: int,
+        tool_calls: int,
+        reflections: ReflectionLog,
+        note: str | None = None,
+        lower_confidence: bool = False,
+        agents: tuple[str, ...] = (),
+        resumed: bool = False,
+    ) -> AgentResult:
+        """Write, check and record the final answer from the gathered evidence.
+
+        ``note`` is code-written information for the final model call. A supervisor
+        lowers the confidence when an optional agent failed.
+        """
         # The expensive final call occurs once regardless of the preceding stop reason.
         model_calls += 1
         final_payload, finalized, final_diagnostic = self._finalize(
@@ -1454,6 +1525,7 @@ class AgentLoop:
             objective=request,
             retrieved_memories=retrieved_memories,
             observations=tuple(observations),
+            revision_request=note,
         )
         if not finalized and final_diagnostic == INVALID_FINAL_DIAGNOSTIC:
             # Trigger (c): one retry of a malformed final answer, only with a new note.
@@ -1476,9 +1548,9 @@ class AgentLoop:
                     retrieved_memories=retrieved_memories,
                     observations=tuple(observations),
                     revision_request=(
-                        "Your previous final response did not fit the required "
-                        f"structure. {reflections.notes[-1]}"
-                    ),
+                        f"{note or ''}\nYour previous final response did not fit the "
+                        f"required structure. {reflections.notes[-1]}"
+                    ).strip(),
                 )
         # Code-written fallback answers make no model claims, so they are not checked.
         validator_revisions = 0
@@ -1492,6 +1564,8 @@ class AgentLoop:
                 observations=tuple(observations),
             )
             model_calls += validator_calls
+        if lower_confidence:
+            final_payload = self._mark_low_confidence(dict(final_payload))
         display_phase = (
             "segment limit"
             if final_payload["status"] == "budget_exceeded"
@@ -1536,6 +1610,8 @@ class AgentLoop:
             diagnostic=final_diagnostic,
             validator_revisions=validator_revisions,
             reflections=reflections.attempts,
+            agents=agents,
+            resumed=resumed,
         )
         # Final is the compact terminal record graders can locate without replay.
         self._write_trace(

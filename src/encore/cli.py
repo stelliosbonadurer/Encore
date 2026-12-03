@@ -8,6 +8,7 @@ model- and network-free.
 from __future__ import annotations
 
 import argparse
+from collections.abc import Callable
 from datetime import datetime, timezone
 from functools import partial
 from uuid import uuid4
@@ -15,6 +16,7 @@ from uuid import uuid4
 from encore.agent_loop import MAX_STEPS, AgentLoop
 from encore.api_client import ApiClient
 from encore.approval import ApprovalGate, IdempotencyLedger
+from encore.checkpoints import CheckpointError, CheckpointStore
 from encore.config import RuntimePolicy, Settings
 from encore.episodic_memory import EpisodicMemoryStore, open_persistent_episodic_collection
 from encore.fault_injection import InjectionConfig, TransientFaultInjector
@@ -28,9 +30,11 @@ from encore.paths import (
     LIVE_SYSTEM_PROMPT,
     REFLEXION_PROMPT,
     SETLIST_MCP_DIR,
+    SUPERVISOR_PROMPT,
     SYSTEM_PROMPT,
     TRACES_DIR,
     VALIDATOR_PROMPT,
+    WORKER_PROMPTS,
     resolve_memory_root,
 )
 from encore.reflexion import Reflector
@@ -49,13 +53,14 @@ from encore.tool_catalog import IMPLEMENTED_TOOL_SPECS
 from encore.tool_executor import ConsoleApprovalHandler, ToolExecutor
 from encore.tool_suite import ToolSuite
 from encore.tools import ReadTools
+from encore.supervisor import RUN_STEPS, Supervisor
 from encore.tracing import TraceWriter
 from encore.validator import Validator
 from encore.write_tools import WriteTools
 from encore.working_memory import WorkingMemoryService
 
 # Patterns that --disable can turn off for the Part 8 ablations.
-DISABLEABLE_PATTERNS = ("validator", "reflexion")
+DISABLEABLE_PATTERNS = ("validator", "reflexion", "multiagent")
 
 
 def parse_utc_datetime(value: str) -> datetime:
@@ -108,6 +113,12 @@ def build_reflector(disabled: list[str]) -> Reflector | None:
     if "reflexion" in disabled:
         return None
     return Reflector(REFLEXION_PROMPT.read_text(encoding="utf-8"))
+
+
+def first_input(request: str) -> Callable[[str], str]:
+    """Read the resumed run's own request first, then the terminal."""
+    pending = [request]
+    return lambda prompt: pending.pop() if pending else input(prompt)
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -191,8 +202,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "Patterns: " + ", ".join(DISABLEABLE_PATTERNS) + "."
         ),
     )
+    parser.add_argument(
+        "--resume",
+        metavar="RUN_ID",
+        help="Continue an unfinished multi-agent run from its first unfinished stage.",
+    )
     # Passing argv makes CLI behavior deterministic in unit tests.
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.resume and (not args.chat or args.no_mcp or "multiagent" in args.disable):
+        parser.error("--resume needs --chat, MCP and the multiagent pattern")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -247,6 +266,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  episodic summaries: {report.episodic_summaries}")
         print(f"  archived messages: {report.archived_messages}")
         print(f"  archive files: {report.archive_files}")
+        checkpoints = CheckpointStore(
+            memory_root / "checkpoints", settings.encore_user_id
+        ).forget_user()
+        print(f"  saved runs: {checkpoints}")
         print("ListenBrainz account data was not changed.")
         return 0
 
@@ -474,6 +497,60 @@ def main(argv: list[str] | None = None) -> int:
         validator=build_validator(args.disable),
         reflector=build_reflector(args.disable),
     )
+    # The multi-agent pattern needs the live tools, and a user to own its saved runs.
+    agent: AgentLoop | Supervisor = loop
+    resume_request: str | None = None
+    if (
+        mcp_toolset is not None
+        and settings.encore_user_id
+        and "multiagent" not in args.disable
+    ):
+        checkpoints = CheckpointStore(
+            memory_root / "checkpoints", settings.encore_user_id, now=memory_clock
+        )
+        resume = None
+        if args.resume:
+            try:
+                resume = checkpoints.load(args.resume)
+            except CheckpointError as exc:
+                print(f"Cannot resume: {exc}.")
+                mcp_toolset.close()
+                if trace is not None:
+                    trace.close()
+                personal_store.close()
+                return 2
+            resume_request = resume.request
+
+        def make_worker(name: str, max_steps: int) -> AgentLoop:
+            return AgentLoop(
+                model,
+                executor,
+                WORKER_PROMPTS[name].read_text(encoding="utf-8"),
+                max_steps=max_steps,
+                trace=trace,
+                working_memory=working_memory,
+                verbosity=args.verbosity,
+                progress_output=lambda text: print(f"[{name}] {text}"),
+                reflector=build_reflector(args.disable),
+            )
+
+        agent = Supervisor(
+            loop,
+            make_worker,
+            model,
+            SUPERVISOR_PROMPT.read_text(encoding="utf-8"),
+            opening_act_store,
+            checkpoints,
+            session_specs,
+            trace=trace,
+            # Evaluation may force a smaller budget.
+            total_steps=(
+                RUN_STEPS
+                if args.inject is None or args.inject.max_steps is None
+                else args.inject.max_steps
+            ),
+            resume=resume,
+        )
     # Session closure will call this service even after a failed agent request.
     # Composition alone performs neither summarization nor an embedding write.
     session_memory = SessionMemoryService(model, episodic_store, trace=trace)
@@ -481,6 +558,8 @@ def main(argv: list[str] | None = None) -> int:
     # Referencing concrete objects documents successful dependency composition.
     print(f"Tool executor: {type(executor).__name__} ready")
     print(f"Agent loop: {type(loop).__name__} ready (maximum {step_limit} steps)")
+    if isinstance(agent, Supervisor):
+        print(f"Multi-agent: Supervisor ready (maximum {agent.max_steps} steps per run)")
     print(
         "Working memory: "
         + ("WorkingMemoryService ready" if working_memory is not None else "disabled")
@@ -495,7 +574,7 @@ def main(argv: list[str] | None = None) -> int:
             if working_memory is not None:
                 working_memory.reset_session_state()
             controller = SessionController(
-                loop,
+                agent,
                 episodic_store,
                 session_memory,
                 settings.encore_user_id,
@@ -503,7 +582,10 @@ def main(argv: list[str] | None = None) -> int:
                 trace=trace,
             )
             # The console runner guarantees session-memory closure in a finally block.
-            return run_console_session(controller)
+            return run_console_session(
+                controller,
+                input_fn=first_input(resume_request) if resume_request else input,
+            )
         finally:
             # Close local resources even after model, trace, or terminal failures.
             if mcp_toolset is not None:

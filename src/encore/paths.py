@@ -25,6 +25,12 @@ VALIDATOR_PROMPT = PROMPTS_DIR / "validator_v4.md"
 # The reflexion note's own prompt (final project, Part 2B).
 REFLEXION_PROMPT = PROMPTS_DIR / "reflexion_v2.md"
 
+# The supervisor and its workers, one short prompt each (final project, Part 5).
+SUPERVISOR_PROMPT = PROMPTS_DIR / "supervisor_v3.md"
+WORKER_PROMPTS = {
+    name: PROMPTS_DIR / f"worker_{name}_v1.md" for name in ("setlist", "listening", "playlist")
+}
+
 # Versioned evaluation inputs (datasets and fault-injection fixtures).
 EVALUATION_DIR = PROJECT_ROOT / "evaluation"
 INJECTIONS_DIR = EVALUATION_DIR / "injections"

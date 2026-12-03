@@ -52,7 +52,11 @@ def _neutralize(text: str) -> str:
 
 def wrap_untrusted(data: Any) -> dict[str, Any]:
     """Wrap projected server data in explicit delimiters as untrusted content."""
-    body = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return wrap_untrusted_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+
+
+def wrap_untrusted_text(body: str) -> dict[str, Any]:
+    """Wrap text that is already rendered in the same delimiters."""
     return {
         "source": SOURCE_LABEL,
         "untrusted": True,
@@ -87,11 +91,13 @@ def map_call_result(
     result: CallToolResult,
     project: Any,
     on_projected: Callable[[Any], None] | None = None,
+    render: Callable[[Any], str] | None = None,
 ) -> ToolResult:
     """Turn one completed ``tools/call`` into a ToolResult.
 
     ``on_projected`` receives the projected data of a success, for session code
-    that computes over it. The model still gets only the wrapped text.
+    that computes over it. The model still gets only the wrapped text, which
+    ``render`` can make shorter than the projected JSON.
     """
     text = _text_content(result)
     if result.isError:
@@ -106,11 +112,16 @@ def map_call_result(
         return fail("fatal", "setlist-mcp returned an empty result.")
     try:
         projected = project(parsed)
+        wrapped = (
+            wrap_untrusted(projected)
+            if render is None
+            else wrap_untrusted_text(render(projected))
+        )
     except Exception as exc:  # noqa: BLE001 - shape drift is a server fault
         return fail("fatal", f"setlist-mcp result had an unexpected shape ({type(exc).__name__}).")
     if on_projected is not None:
         on_projected(projected)
-    return ok(wrap_untrusted(projected))
+    return ok(wrapped)
 
 
 def _leaf_exceptions(exc: BaseException) -> list[BaseException]:

@@ -17,11 +17,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from encore.mcp_client.setlist_text import render_setlists
+
 # Bound untrusted free text (setlist notes) carried into the prompt.
 MAX_NOTE_CHARS = 200
 MAX_ARTIST_MATCHES = 5
 
 Projection = Callable[[Any], Any]
+Renderer = Callable[[Any], str]
 
 
 @dataclass(frozen=True)
@@ -36,6 +39,8 @@ class AllowedTool:
     fixed_arguments: Mapping[str, Any] = field(default_factory=dict)
     # Turns the server's parsed JSON into a compact, decision-ready shape.
     project: Projection = lambda data: data
+    # Writes the projected data as short text for the model; None sends it as JSON.
+    render: Renderer | None = None
 
 
 def _text(value: Any, limit: int = 120) -> str | None:
@@ -153,5 +158,6 @@ SETLIST_ALLOWLIST: tuple[AllowedTool, ...] = (
         ),
         fixed_arguments={"view": "compact"},
         project=project_artist_setlists,
+        render=render_setlists,
     ),
 )

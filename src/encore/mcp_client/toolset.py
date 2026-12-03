@@ -192,6 +192,7 @@ class McpToolset:
                     raw,
                     policy.project,
                     None if sink is None else lambda data: sink(name, arguments, data),
+                    policy.render,
                 )
             except BaseException as exc:  # noqa: BLE001 - every failure is a ToolResult
                 if isinstance(exc, (KeyboardInterrupt, SystemExit)):

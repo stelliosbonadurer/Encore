@@ -231,7 +231,8 @@ through `setlist-mcp`, `rank_setlist_songs`, `match_setlist_songs`,
 - **Length:** a greedy fill in weight order to within 3 minutes of the target (default
   45), at most 25 tracks.
 - **Data flow:** tools share an in-process, session-only store. Nothing in it is written
-  to memory, and the model sees setlist data only as delimited untrusted text.
+  to memory, and the model sees setlist data only as delimited untrusted text: one short
+  line per show, while the session keeps the full page for counting and matching.
 
 ## Answer validator
 
@@ -293,7 +294,7 @@ All modules live in `src/encore/`.
 | `semantic_evaluation.py` | Chunking and retrieval comparison experiment |
 | `memory_store.py` / `retention.py` | SQLite state, privacy deletion, TTL/cap retention |
 | `opening_act.py` | Warm-up playlist tools: rank, match, drop recent plays, fit |
-| `mcp_client/` | setlist-mcp connection, allowlist, untrusted wrapping, error mapping |
+| `mcp_client/` | setlist-mcp connection, allowlist, short setlist text, untrusted wrapping, error mapping |
 | `tracing.py` | Sanitized rubric-facing JSONL traces |
 | `validator.py` | Facts and one-call check of the final answer |
 | `structured_output.py` | Shared strict parser for forced model calls |
@@ -316,8 +317,8 @@ alter ListenBrainz or Spotify data.
 
 - The validator is itself a model call, so it can miss a wrong claim or flag a right
   one. The approval preview and the trace show what happened.
-- The final model call sees at most 18,000 characters of tool evidence, oldest first, so
-  a large setlist page can push later results out. Validator rewrites get the facts.
+- The final model call sees at most 18,000 characters of tool evidence. The newest results
+  get space first, so a long request can lose its earliest results.
 - The validator judges each request on its own tool results. It cannot confirm what an
   earlier request in the session did.
 - A request may be answered from an earlier session's memory without calling any tool.

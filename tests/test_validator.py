@@ -9,7 +9,8 @@ import pytest
 from encore.agent_loop import AgentLoop, ToolObservation
 from encore.cli import build_validator, parse_args
 from encore.contracts import fail, ok
-from encore.mcp_client.results import BEGIN, END, wrap_untrusted
+from encore.mcp_client.results import BEGIN, END, wrap_untrusted_text
+from encore.mcp_client.setlist_text import render_setlists
 from encore.model_client import ModelResponse
 from encore.opening_act import OPENING_ACT_SPECS
 from encore.paths import VALIDATOR_PROMPT
@@ -383,7 +384,7 @@ def fixture_observations():
     tools, _, _ = setup(setlists=page["setlists"])
     listened = history(played("timebomb"))
     return (
-        seen("setlist_get_artist_setlists", ok(wrap_untrusted(page))),
+        seen("setlist_get_artist_setlists", ok(wrap_untrusted_text(render_setlists(page)))),
         seen("rank_setlist_songs", tools.rank_setlist_songs(KD)),
         seen("get_listened_tracks", ok(listened)),
     )
@@ -429,7 +430,11 @@ def test_ranking_facts_keep_ties_and_page_totals():
 
 def test_setlist_songs_are_included_when_nothing_ranked_them():
     facts = build_facts(fixture_observations()[:1], "x")
-    assert len(facts["setlist_pages"][0]["shows"]) == 15
+    shows = facts["setlist_pages"][0]["shows"]
+    assert len(shows) == 15
+    assert shows[0]["date"] == "2026-11-14"
+    # Titles only, as before: the cover artist is not part of a title.
+    assert shows[0]["songs"][0] == "Drowning (... Again)" and "L.A. Woman" in shows[0]["songs"]
     assert "ranking" not in facts
 
 

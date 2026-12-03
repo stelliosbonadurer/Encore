@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from encore.approval import WRITE_TOOL_NAMES
 from encore.mcp_client.results import BEGIN, END, wrap_untrusted
+from encore.mcp_client.setlist_text import read_setlists
 from encore.model_client import ModelClient
 from encore.opening_act import FIT_TOOL, MATCH_TOOL, RANK_TOOL, SETLIST_TOOL
 from encore.session_state import clean_label
@@ -100,12 +101,18 @@ class Verdict:
     checklist: dict[str, bool] = field(default_factory=dict)
 
 
-def _unwrap(block: Any) -> Any:
-    """Decode the JSON inside an untrusted-data block; None if it is not one."""
+def _unwrap_text(block: Any) -> str | None:
+    """Return the text inside an untrusted-data block; None if it is not one."""
     content = block.get("content") if isinstance(block, dict) else None
     if not isinstance(content, str) or not content.startswith(BEGIN):
         return None
-    return json.loads(content.removeprefix(BEGIN).removesuffix(END))
+    return content.removeprefix(BEGIN).removesuffix(END)
+
+
+def _unwrap(block: Any) -> Any:
+    """Decode the JSON inside an untrusted-data block; None if it is not one."""
+    text = _unwrap_text(block)
+    return None if text is None else json.loads(text)
 
 
 def _latest(observations: tuple[Any, ...], tool: str) -> dict[str, Any] | None:
@@ -261,7 +268,8 @@ def _setlist_facts(
     for item in observations:
         if item.tool_name != SETLIST_TOOL or not item.result.success:
             continue
-        page = _unwrap(item.result.data) or {}
+        text = _unwrap_text(item.result.data)
+        page = {} if text is None else read_setlists(text)
         shows = page.get("setlists") or []
         with_songs = [show for show in shows if show.get("songs")]
         facts = {

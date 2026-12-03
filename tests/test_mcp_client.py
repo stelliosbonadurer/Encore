@@ -193,12 +193,13 @@ def test_successful_call_sends_fixed_args_and_wraps_untrusted_data(tmp_path):
     assert result.data["untrusted"] is True
     content = result.data["content"]
     assert content.startswith(BEGIN) and content.endswith(END)
-    page = json.loads(content[len(BEGIN) : -len(END)])
-    first = page["setlists"][0]
-    assert first["date"] == "2026-11-14" and first["song_count"] == 14
-    assert {"name": "L.A. Woman", "cover_of": "The Doors"} in first["songs"]
-    # The projection is far smaller than the raw 44 KB page.
-    assert len(content) < 20_000
+    header, first = content[len(BEGIN) : -len(END)].strip().split("\n")[:2]
+    assert header.startswith("page 1 | total shows 532 |")
+    date, place, songs = first.split(" | ")
+    assert (date, place) == ("2026-11-14", "First Avenue, Minneapolis")
+    assert len(songs.split("; ")) == 14 and "L.A. Woman [The Doors]" in songs.split("; ")
+    # URLs and ids stay in the session store. The raw page is 44 KB.
+    assert "http" not in content and len(content) < 6_000
     call = trace.of("mcp_call")[0]
     assert call["success"] is True and call["tool"] == "setlist_get_artist_setlists"
     assert call["mcp_server_version"] == "1.2.0"

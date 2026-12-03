@@ -512,9 +512,10 @@ class AgentLoop:
             return None
         items: list[dict[str, Any]] = []
         remaining = character_limit
-        # Recent evidence is normally most relevant, but keep up to eight distinct
-        # executed outcomes so a finalizer cannot overlook an earlier successful read.
-        for observation in observations[-8:]:
+        # Newest first, so a long early result cannot push out what happened last. Up
+        # to eight outcomes are kept; one with no space left stays as a stub, so the
+        # finalizer cannot overlook that it ran.
+        for observation in reversed(observations[-8:]):
             result_payload = json.loads(observation.result.to_json())
             rendered = json.dumps(
                 result_payload,
@@ -523,7 +524,7 @@ class AgentLoop:
             )
             truncated = len(rendered) > remaining
             if truncated:
-                rendered = rendered[: max(0, remaining)]
+                rendered = rendered[:remaining]
                 result_payload = {
                     "success": observation.result.success,
                     "data_preview": rendered,
@@ -532,8 +533,8 @@ class AgentLoop:
                 }
             items.append({"tool": observation.tool_name, "result": result_payload})
             remaining -= len(rendered)
-            if remaining <= 0:
-                break
+        # The model still reads the steps in the order they ran.
+        items.reverse()
         return {
             "role": "user",
             "content": (

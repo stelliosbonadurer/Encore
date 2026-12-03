@@ -29,6 +29,7 @@ from encore.paths import (
     SETLIST_MCP_DIR,
     SYSTEM_PROMPT,
     TRACES_DIR,
+    VALIDATOR_PROMPT,
     resolve_memory_root,
 )
 from encore.retention import RetentionPlan, RetentionService
@@ -47,8 +48,12 @@ from encore.tool_executor import ConsoleApprovalHandler, ToolExecutor
 from encore.tool_suite import ToolSuite
 from encore.tools import ReadTools
 from encore.tracing import TraceWriter
+from encore.validator import Validator
 from encore.write_tools import WriteTools
 from encore.working_memory import WorkingMemoryService
+
+# Patterns that --disable can turn off for the Part 8 ablations.
+DISABLEABLE_PATTERNS = ("validator",)
 
 
 def parse_utc_datetime(value: str) -> datetime:
@@ -87,6 +92,14 @@ def _print_retention_plan(plan: RetentionPlan) -> None:
             f"  {candidate.memory_id}: {', '.join(candidate.reasons)}; "
             f"stored {timestamp.isoformat()}; quality_passed={candidate.quality_passed}"
         )
+
+
+def build_validator(disabled: list[str]) -> Validator | None:
+    """Return the answer validator, or None when --disable turned it off."""
+    if "validator" in disabled:
+        return None
+    return Validator(VALIDATOR_PROMPT.read_text(encoding="utf-8"))
+
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     """Parse only process-level controls; natural-language goals come later."""
@@ -157,6 +170,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--no-mcp",
         action="store_true",
         help="Do not start the setlist.fm MCP server for this session.",
+    )
+    parser.add_argument(
+        "--disable",
+        action="append",
+        choices=DISABLEABLE_PATTERNS,
+        default=[],
+        metavar="PATTERN",
+        help=(
+            "Turn off one agent pattern for an ablation; repeat for several. "
+            "Patterns: " + ", ".join(DISABLEABLE_PATTERNS) + "."
+        ),
     )
     # Passing argv makes CLI behavior deterministic in unit tests.
     return parser.parse_args(argv)
@@ -388,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
             f"transient_rate={args.inject.transient_rate}, "
             f"max_steps={args.inject.max_steps or MAX_STEPS}"
         )
+    if args.disable:
+        print("Disabled patterns: " + ", ".join(sorted(set(args.disable))))
     if args.verbosity:
         print(f"Loop verbosity: {args.verbosity}")
     print("Implemented tools: " + ", ".join(suite.registry()))
@@ -436,6 +462,7 @@ def main(argv: list[str] | None = None) -> int:
         trace=trace,
         working_memory=working_memory,
         verbosity=args.verbosity,
+        validator=build_validator(args.disable),
     )
     # Session closure will call this service even after a failed agent request.
     # Composition alone performs neither summarization nor an embedding write.

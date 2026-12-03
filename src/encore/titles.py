@@ -46,6 +46,12 @@ def normalize_title(title: str | None) -> str:
         if stripped == text:
             break
         text = stripped
+    return fold_text(text)
+
+
+def fold_text(text: str) -> str:
+    """Return lowercase words only: accents folded and punctuation removed."""
+    text = unicodedata.normalize("NFKC", text)
     text = unicodedata.normalize("NFKD", text)
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = text.casefold().replace("&", " and ")

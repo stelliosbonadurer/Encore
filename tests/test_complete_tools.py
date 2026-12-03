@@ -357,6 +357,46 @@ def test_add_playlist_items_fetches_state_then_posts_verified_tracks():
     assert client.calls[-1][1].endswith(f"/playlist/{PLAYLIST}/item/add")
 
 
+def test_add_playlist_items_refuses_tracks_already_there_without_a_post():
+    other = "5b11f4ce-0000-4000-8000-000000000003"
+    saved = [{"identifier": [f"https://musicbrainz.org/recording/{RECORDING}"]}]
+    # A full repeat and a partial overlap are both refused whole.
+    for wanted in ([RECORDING], [RECORDING, other]):
+        client = QueueClient(
+            (200, owned_page(), {}), (200, {"playlist": {"track": saved}}, {})
+        )
+        gate = ApprovalGate()
+        evidence = SessionEvidence({RECORDING, other})
+        arguments = {"playlist_mbid": PLAYLIST, "recording_mbids": wanted}
+        permit = approve(gate, "add_playlist_items", arguments)
+        result = make_writes(client, gate=gate, evidence=evidence).add_playlist_items(
+            PLAYLIST, wanted, permit=permit
+        )
+        assert not result.success and result.error_category == "resource"
+        assert f"1 of {len(wanted)} tracks are already" in result.error
+        assert [call[0] for call in client.calls] == ["GET", "GET"]
+        # The refusal closes the permit, so the same approval cannot be reused.
+        assert not gate.validate(permit, "add_playlist_items", arguments)
+
+
+def test_add_playlist_items_still_adds_new_tracks_to_a_filled_playlist():
+    other = "5b11f4ce-0000-4000-8000-000000000003"
+    saved = [{"identifier": f"https://musicbrainz.org/recording/{other}"}]
+    client = QueueClient(
+        (200, owned_page(), {}),
+        (200, {"playlist": {"track": saved}}, {}),
+        (200, {"status": "ok"}, {}),
+    )
+    gate = ApprovalGate()
+    arguments = {"playlist_mbid": PLAYLIST, "recording_mbids": [RECORDING]}
+    permit = approve(gate, "add_playlist_items", arguments)
+    result = make_writes(
+        client, gate=gate, evidence=SessionEvidence({RECORDING})
+    ).add_playlist_items(PLAYLIST, [RECORDING], permit=permit)
+    assert result.success and result.data["added"] == 1
+    assert client.calls[-1][0] == "POST"
+
+
 def test_remove_playlist_items_validates_range_then_posts_position():
     tracks = [{"identifier": f"https://musicbrainz.org/recording/{RECORDING}"}] * 2
     client = QueueClient(

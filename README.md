@@ -38,6 +38,9 @@ python -m encore online --chat
 # Online chat with per-operation account-write approval enabled
 python -m encore online --chat --allow-writes
 
+# Turn one agent pattern off for an ablation
+python -m encore online --chat --disable validator
+
 # Reproducible evaluation fault injection
 python -m encore online --chat \
   --inject evaluation/injections/transient_seeded.json
@@ -200,6 +203,7 @@ always declines `delete_playlist`, and declines every unexpected write proposal.
 - Approval produces an opaque permit bound to the exact tool and arguments.
 - Playlist recordings must be verified during the current session.
 - Playlist edits fetch current ownership and state before writing.
+- Adding tracks is refused whole if any of them is already in the playlist.
 - Playlist creation reuses an exact marked title instead of duplicating it.
 - Writes are sequential, stop on partial failure, and are never blindly retried.
 - Deletion is limited to owned playlists beginning with `[ListenBrainz]`.
@@ -229,13 +233,37 @@ through `setlist-mcp`, `rank_setlist_songs`, `match_setlist_songs`,
 - **Data flow:** tools share an in-process, session-only store. Nothing in it is written
   to memory, and the model sees setlist data only as delimited untrusted text.
 
+## Answer validator
+
+Before a final answer reaches the user, code collects the facts from this request's tool
+results, and one model call with its own prompt (`prompts/validator_v4.md`) reports
+unsupported claims and a checklist. Each claim must be quoted from the answer; code drops
+the rest, checks what it can itself (unnamed guesses, unlisted songs, the skipped count,
+a setlist playlist with no fitted draft) and derives the verdict from three rules:
+
+- **R1:** no claim that something was created, saved or changed without a successful
+  write in this request.
+- **R2:** counts and songs come from this request's tool results, and a requested list is
+  complete.
+- **R3:** an answer about a draft states its show dates, warnings, guessed titles and
+  number of skipped songs.
+
+The verdict is `pass`, `revise` or `block`. A revision is a rewrite with the reason and
+the facts and no action tools, at most twice. An answer that still fails is returned as
+`answered_low_confidence` with a note; a blocked answer is withheld. Forced statuses
+(`stuck`, `budget_exceeded`, `policy_halt`) never change, and a rewrite never raises the
+status. If the validator fails, the answer is returned unchanged and the trace records
+`validator_error`. Each check is one `validator` trace event.
+
+`--disable validator` turns it off for ablations. The evaluation runner does not use it.
+
 ## Repository layout
 
 ```text
 src/encore/          the encore package
   cli.py             CLI and dependency composition (python -m encore)
   paths.py           shared locations for resources and runtime data
-  prompts/           versioned system prompts (procedural memory)
+  prompts/           versioned system and validator prompts (procedural memory)
   knowledge_base/    public documents indexed as semantic memory
 tests/               offline pytest suite
 scripts/             evaluation and index-building commands
@@ -267,6 +295,7 @@ All modules live in `src/encore/`.
 | `opening_act.py` | Warm-up playlist tools: rank, match, drop recent plays, fit |
 | `mcp_client/` | setlist-mcp connection, allowlist, untrusted wrapping, error mapping |
 | `tracing.py` | Sanitized rubric-facing JSONL traces |
+| `validator.py` | Facts and one-call check of the final answer |
 | `structured_output.py` | Shared strict parser for forced model calls |
 
 ## Privacy and observability
@@ -285,9 +314,12 @@ alter ListenBrainz or Spotify data.
 
 ## Current limitations
 
-- In warm-up playlist runs the final answer can omit skipped songs or guessed titles,
-  or claim more than was saved. The approval preview and the trace show what happened.
-- `add_playlist_items` does not check for tracks already in the playlist.
+- The validator is itself a model call, so it can miss a wrong claim or flag a right
+  one. The approval preview and the trace show what happened.
+- The final model call sees at most 18,000 characters of tool evidence, oldest first, so
+  a large setlist page can push later results out. Validator rewrites get the facts.
+- The validator judges each request on its own tool results. It cannot confirm what an
+  earlier request in the session did.
 - A request may be answered from an earlier session's memory without calling any tool.
 - Title matching was tuned on one artist.
 - Re-exporting a playlist in a later session may create another external-service

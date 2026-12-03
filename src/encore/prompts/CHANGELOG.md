@@ -1,3 +1,28 @@
+# Prompt changelog
+
+## validator_v4
+
+- Removed the `song_list_complete` check: it flagged an honest answer that could list
+  nothing, and a top-five answer. Code compares the list with the facts instead.
+
+## validator_v3
+
+- Replaced the first check with `presents_a_playlist_or_track_plan`, so code can flag a
+  playlist that has no draft behind it. v2 passed a 3-hour "draft" with no fitted draft.
+- A played song may be named only as played.
+
+## validator_v2
+
+- Replaced the free verdict with findings (each quotes the answer) and a checklist, from
+  which code derives the verdict. In the first live runs v1 flagged a correct answer while
+  stating that no rule was broken, and passed a draft answer without its guesses.
+
+## validator_v1
+
+- Added the answer validator's own prompt: rules R1 (account changes), R2 (counts and
+  songs) and R3 (draft disclosures), and the pass, revise and block verdicts.
+- Used by the validator call only; the system prompt versions below are unchanged.
+
 # System prompt changelog
 
 ## v5

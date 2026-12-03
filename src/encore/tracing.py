@@ -38,6 +38,8 @@ TraceEvent = Literal[
     "mcp_call",
     # Final project, Part 3.4: the playlist draft computed by code.
     "draft",
+    # Final project, Part 4A: one line per check of a final answer.
+    "validator",
 ]
 
 # Each category accepts only fields needed to audit the corresponding behavior.
@@ -112,6 +114,23 @@ EVENT_FIELDS: dict[str, frozenset[str]] = {
             "exclude_days",
             "coverage_complete",
             "warnings",
+        }
+    ),
+    "validator": frozenset(
+        {
+            "verdict",
+            "rules",
+            "reason",
+            # What the judge reported, before code derived the verdict.
+            "findings",
+            "checklist",
+            # 0 is the first draft; 1 and 2 are the rewrites.
+            "revision",
+            "forced_status",
+            # The answer that was checked, so a revision can be compared with it.
+            "answer",
+            # Exception class, and the schema part that failed, when it failed open.
+            "validator_error",
         }
     ),
     # MCP events carry the server identity negotiated at initialize so every

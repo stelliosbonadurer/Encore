@@ -20,6 +20,8 @@ KNOWLEDGE_DIR = PACKAGE_DIR / "knowledge_base"
 SYSTEM_PROMPT = PROMPTS_DIR / "system_v4.md"
 # Adds the setlist workflow; used when the MCP feature is on.
 LIVE_SYSTEM_PROMPT = PROMPTS_DIR / "system_v5.md"
+# The validator's own prompt (final project, Part 4A).
+VALIDATOR_PROMPT = PROMPTS_DIR / "validator_v4.md"
 
 # Versioned evaluation inputs (datasets and fault-injection fixtures).
 EVALUATION_DIR = PROJECT_ROOT / "evaluation"

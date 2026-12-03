@@ -419,9 +419,26 @@ class WriteTools:
                 fail("resource", "Unverified recording MBIDs: " + ", ".join(missing)),
             )
         # Prove ownership and existence before the first external mutation.
-        state_error, _, title = self._fetch_owned_playlist(playlist_mbid)
+        state_error, playlist, title = self._fetch_owned_playlist(playlist_mbid)
         if state_error:
             return self._close_if_terminal(permit, state_error)
+        # Refuse the whole add if any approved track is already there. Adding only
+        # the rest would differ from the preview the user approved.
+        saved = {
+            _identifier_mbid(track.get("identifier"))
+            for track in (playlist or {}).get("track", [])
+        }
+        repeated = [mbid for mbid in recording_mbids if mbid in saved]
+        if repeated:
+            return self._close_if_terminal(
+                permit,
+                fail(
+                    "resource",
+                    f"{len(repeated)} of {len(recording_mbids)} tracks are already in "
+                    "this playlist; nothing was added. Already there: "
+                    + ", ".join(repeated),
+                ),
+            )
 
         # Count only service-confirmed tracks for exact partial-progress reporting.
         completed = 0

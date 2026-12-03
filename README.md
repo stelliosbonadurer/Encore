@@ -171,6 +171,25 @@ python scripts/run_agent_evaluation.py \
   --mode online --output-name online_final
 ```
 
+Run the 10-request feature set with everything on, then one pattern off at a time on that
+pattern's five requests. All of it goes to one folder, told apart by the `config` column:
+
+```bash
+python scripts/run_agent_evaluation.py --mode online --dataset feature \
+  --output-name final_features
+for pattern in reflexion validator multiagent; do
+  python scripts/run_agent_evaluation.py --mode online --dataset feature --ablation \
+    --disable $pattern --output-name final_features --resume
+done
+```
+
+Both datasets use the final system: the setlist server and all patterns. `--no-mcp` gives
+the midterm configuration. Feature runs never enable writes, decline every proposed write
+and keep its preview in `review.jsonl`. The injection case replays a recorded server with
+the music services off. Successful MusicBrainz reads are saved in the run's folder and
+reused, so on and off runs see the same data; failures are never saved. `review.jsonl` lists
+outside services that failed and how many reads came from the cache.
+
 The runner disables account writes by default, isolates personal memory per
 trial, applies case-specific fault fixtures, and incrementally writes results.
 Each run writes to the git-ignored `data/runs/<output-name>/` directory:
@@ -278,8 +297,7 @@ python -m encore online --chat --resume RUN_ID
 ```
 
 Trace events: `plan`, `agent_msg`, `checkpoint`, `resume`. Every event of a multi-agent run
-carries `run_id` and `agent`. `--disable multiagent` turns it off. The evaluation runner
-does not use it.
+carries `run_id` and `agent`. `--disable multiagent` turns it off.
 
 ## Reflexion
 
@@ -303,7 +321,7 @@ note, are never retried and still need approval. A failed note call changes noth
 
 Each note is a `reflection` trace event. Repeating the same call, or signalling "done"
 again with nothing tried in between, is a `reflection_ignored` event.
-`--disable reflexion` turns it off. The evaluation runner does not use it.
+`--disable reflexion` turns it off.
 
 ## Answer validator
 
@@ -327,7 +345,7 @@ the facts and no action tools, at most twice. An answer that still fails is retu
 status. If the validator fails, the answer is returned unchanged and the trace records
 `validator_error`. Each check is one `validator` trace event.
 
-`--disable validator` turns it off for ablations. The evaluation runner does not use it.
+`--disable validator` turns it off for ablations.
 
 ## Repository layout
 
@@ -370,6 +388,7 @@ All modules live in `src/encore/`.
 | `validator.py` | Facts and one-call check of the final answer |
 | `supervisor.py` | Plans setlist requests, runs the workers, writes the answer |
 | `agent_messages.py` | Typed messages, each worker's tools, fault-tolerance policy |
+| `read_cache.py` | Evaluation-only cache of successful MusicBrainz reads |
 | `checkpoints.py` | Saved stages of unfinished runs, for `--resume` |
 | `reflexion.py` | When a failure gets a note, and the one-call note |
 | `structured_output.py` | Shared strict parser for forced model calls |

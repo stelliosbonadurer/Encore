@@ -21,8 +21,9 @@ import re
 import subprocess
 import sys
 import time
-from dataclasses import asdict, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -37,6 +38,8 @@ if str(SRC_DIR) not in sys.path:
 from encore.agent_loop import MAX_STEPS, AgentLoop, AgentResult  # noqa: E402
 from encore.api_client import ApiClient  # noqa: E402
 from encore.approval import ApprovalGate, IdempotencyLedger  # noqa: E402
+from encore.checkpoints import CheckpointStore  # noqa: E402
+from encore.cli import DISABLEABLE_PATTERNS, build_reflector, build_validator  # noqa: E402
 from encore.config import RuntimePolicy, Settings  # noqa: E402
 from encore.episodic_memory import (  # noqa: E402
     DEFAULT_EMBEDDING_MODEL_ID,
@@ -44,18 +47,33 @@ from encore.episodic_memory import (  # noqa: E402
     open_persistent_episodic_collection,
 )
 from encore.fault_injection import InjectionConfig, TransientFaultInjector  # noqa: E402
+from encore.mcp_client.allowlist import SETLIST_ALLOWLIST  # noqa: E402
+from encore.mcp_client.connection import ServerInfo  # noqa: E402
+from encore.mcp_client.toolset import McpToolset, build_setlist_toolset  # noqa: E402
 from encore.memory_store import ArchiveStore, PersonalMemoryStore  # noqa: E402
 from encore.memory_tools import MemoryTools  # noqa: E402
 from encore.model_client import ModelClient  # noqa: E402
+from encore.opening_act import (  # noqa: E402
+    OPENING_ACT_SPECS,
+    OpeningActStore,
+    OpeningActTools,
+)
 from encore.paths import (  # noqa: E402
     DATA_DIR,
     EVALUATION_DIR,
     INJECTIONS_DIR,
     KNOWLEDGE_DIR,
+    LIVE_SYSTEM_PROMPT,
     PACKAGE_DIR,
+    PROMPTS_DIR,
     RUNS_DIR,
+    SETLIST_MCP_DIR,
+    SUPERVISOR_PROMPT,
     SYSTEM_PROMPT,
+    WORKER_PROMPTS,
 )
+from encore.read_cache import MusicBrainzReadCache  # noqa: E402
+from encore.router import route_request  # noqa: E402
 from encore.semantic_memory import (  # noqa: E402
     SemanticMemoryStore,
     corpus_fingerprint,
@@ -65,6 +83,8 @@ from encore.semantic_memory import (  # noqa: E402
 from encore.session_memory import SessionMemoryService  # noqa: E402
 from encore.session_runtime import SessionController  # noqa: E402
 from encore.session_state import SessionEvidence  # noqa: E402
+from encore.supervisor import RUN_STEPS, Supervisor  # noqa: E402
+from encore.tool_catalog import IMPLEMENTED_TOOL_SPECS  # noqa: E402
 from encore.tool_executor import ApprovalDecision, ToolExecutor  # noqa: E402
 from encore.tool_suite import ToolSuite  # noqa: E402
 from encore.tools import ReadTools  # noqa: E402
@@ -89,6 +109,17 @@ CSV_FIELDS = (
     "total_tokens_out",
     "est_cost_usd",
     "latency_s",
+    # Final project, Part 8, in the order the assignment lists them.
+    "config",
+    "agents",
+    "mcp_calls",
+    "mcp_errors",
+    "plan_revisions",
+    "reflections",
+    "validator_revisions",
+    "resumed",
+    "escalations",
+    "overrides",
 )
 DEFAULT_VARIANCE_IDS = ("H01", "H03", "H06", "B05", "F05")
 INJECTION_BY_ID = {
@@ -103,6 +134,8 @@ PACKAGE_NAMES = (
     "jsonschema",
     "numpy",
     "onnxruntime",
+    "mcp",
+    "pydantic",
     "pytest",
     "python-dotenv",
     "requests",
@@ -120,7 +153,8 @@ def _sha256(path: Path) -> str:
 
 def _code_fingerprint() -> str:
     digest = hashlib.sha256()
-    paths = sorted(PACKAGE_DIR.glob("*.py")) + sorted((ROOT / "scripts").glob("*.py"))
+    paths = sorted(PACKAGE_DIR.rglob("*.py")) + sorted(PROMPTS_DIR.glob("*.md"))
+    paths += sorted((ROOT / "scripts").glob("*.py"))
     for path in paths:
         digest.update(path.relative_to(ROOT).as_posix().encode("utf-8"))
         digest.update(b"\0")
@@ -178,6 +212,35 @@ def _load_requests(path: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     if not isinstance(requests, list) or len(requests) != 30:
         raise ValueError("the frozen evaluation set must contain exactly 30 requests")
     return payload, requests
+
+
+def _load_feature_requests(
+    path: Path, golden_path: Path
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Combine the frozen golden requests with the other feature requests."""
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    golden = {
+        case["request_id"]: case
+        for case in json.loads(golden_path.read_text(encoding="utf-8"))["requests"]
+    }
+    cases = []
+    for request_id in payload["golden_order"]:
+        case = dict(golden[request_id])
+        # Differences from the frozen request are written down with their reason.
+        override = payload["golden_overrides"].get(request_id, {})
+        case.update({key: value for key, value in override.items() if key != "reason"})
+        cases.append(case)
+    cases += payload["requests"]
+    if len(cases) != 10 or len({case["request_id"] for case in cases}) != 10:
+        raise ValueError("the feature set must contain exactly 10 requests")
+    return payload, cases
+
+
+def config_name(disabled: list[str], *, mcp: bool) -> str:
+    """Name one configuration for the ``config`` column."""
+    if not mcp:
+        return "midterm"
+    return "full" if not disabled else "minus_" + "_".join(sorted(set(disabled)))
 
 
 def _assess_playlist_requirements(
@@ -267,6 +330,75 @@ def _live_setup_assessment(
     return {"status": status, "notes": notes}
 
 
+class _RecordedServer:
+    """Replay recorded setlist-mcp responses; no process and no network."""
+
+    def __init__(self, fixture: str) -> None:
+        self._fixture = fixture
+        self.info: ServerInfo | None = None
+
+    @staticmethod
+    def _load(name: str) -> dict[str, Any]:
+        path = ROOT / "tests" / "fixtures" / "mcp" / "setlist" / f"{name}.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def start(self) -> ServerInfo:
+        recorded = self._load("tools_list")
+        self.info = ServerInfo(
+            recorded["server"], recorded["server_version"], recorded["protocol_version"]
+        )
+        return self.info
+
+    def list_tools(self) -> list[Any]:
+        from mcp.types import Tool
+
+        return [Tool(**tool) for tool in self._load("tools_list")["tools"]]
+
+    def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+        from mcp.types import CallToolResult, TextContent
+
+        recorded = self._load(
+            self._fixture
+            if name == "setlist_get_artist_setlists"
+            else "search_artists_kitchen_dwellers"
+        )["result"]
+        return CallToolResult(
+            content=[
+                TextContent(type="text", text=block["text"]) for block in recorded["content"]
+            ],
+            isError=recorded["isError"],
+        )
+
+    def close(self) -> None:
+        pass
+
+
+def _no_network(method: str, url: str, **_: Any) -> Any:
+    """Refuse every music-service request of a recorded case."""
+    import requests
+
+    raise requests.ConnectionError("music services are off for this case")
+
+
+@dataclass
+class Trial:
+    """One composed trial and what is needed to score and close it."""
+
+    controller: SessionController
+    trace: TraceWriter
+    personal: PersonalMemoryStore
+    cache: MusicBrainzReadCache | None
+    mcp: McpToolset | None
+    # Previews of proposed writes, whatever was decided about them.
+    previews: list[dict[str, Any]] = field(default_factory=list)
+
+    def close(self) -> None:
+        if self.mcp is not None:
+            self.mcp.close()
+        self.trace.close()
+        self.personal.close()
+
+
 def _approval_handler(case_id: str):
     """Apply the predefined human decision from the frozen case setup."""
     # The write-enabled re-evaluation may touch a real account. Restrict approval
@@ -299,7 +431,11 @@ def _compose_trial(
     injection: InjectionConfig | None,
     allow_writes: bool,
     mode: str,
-) -> tuple[SessionController, TraceWriter, PersonalMemoryStore]:
+    disabled: list[str],
+    use_mcp: bool,
+    fixture: str | None = None,
+    cache_dir: Path | None = None,
+) -> Trial:
     """Compose one production-shaped, independently auditable trial."""
     evaluation_user = f"encore-eval-{mode}-{case_id}-run-{run}"
     trial_settings = replace(
@@ -310,11 +446,11 @@ def _compose_trial(
     personal_store = PersonalMemoryStore(memory_root / "personal.sqlite3")
     archive_store = ArchiveStore(memory_root / "archives")
 
-    # The public reviewed index is shared read-only in intent. A unique evaluation
-    # identity means episodic retrieval cannot see or alter the real user's memory.
+    # Only the public reviewed index is shared. Episodic memory is empty and the
+    # trial's own, so a run cannot see or alter the real user's memory.
     production_chroma = DATA_DIR / "memory" / "chroma"
     episodic_store = EpisodicMemoryStore(
-        open_persistent_episodic_collection(production_chroma)
+        open_persistent_episodic_collection(memory_root / "chroma")
     )
     documents = load_documents(KNOWLEDGE_DIR)
     fingerprint = corpus_fingerprint(documents)
@@ -324,10 +460,23 @@ def _compose_trial(
     )
 
     injector = TransientFaultInjector(injection) if injection is not None else None
-    api = ApiClient(trial_settings, fault_injector=injector)
+    cache = None
+    if fixture is not None:
+        api = ApiClient(trial_settings, request=_no_network, fault_injector=injector)
+    elif cache_dir is not None:
+        cache = MusicBrainzReadCache(cache_dir)
+        api = ApiClient(trial_settings, request=cache, fault_injector=injector)
+    else:
+        api = ApiClient(trial_settings, fault_injector=injector)
     evidence = SessionEvidence()
-    gate = ApprovalGate()
-    reads = ReadTools(api, trial_settings.listenbrainz_user, evidence)
+    gate = ApprovalGate(describe=evidence.describe)
+    store = OpeningActStore()
+    reads = ReadTools(
+        api,
+        trial_settings.listenbrainz_user,
+        evidence,
+        history_sink=store.save_history,
+    )
     writes = WriteTools(
         api,
         trial_settings.listenbrainz_user,
@@ -343,14 +492,54 @@ def _compose_trial(
         evaluation_user,
     )
     suite = ToolSuite(reads, writes, memory)
-    executor = ToolExecutor(
-        suite.registry(),
-        approval_gate=gate,
-        approval_handler=_approval_handler(case_id),
-    )
-
     session_id = str(uuid4())
     trace = TraceWriter(trace_root, evaluation_user, session_id=session_id)
+    specs = IMPLEMENTED_TOOL_SPECS
+    registry = suite.registry()
+    mcp: McpToolset | None = None
+    if use_mcp:
+        crash_after = injection.mcp_crash_after if injection is not None else None
+        if fixture is not None:
+            mcp = McpToolset(
+                _RecordedServer(fixture),
+                SETLIST_ALLOWLIST,
+                trace=trace,
+                transport="recorded",
+                result_sink=store.save_mcp_result,
+            )
+        else:
+            mcp = build_setlist_toolset(
+                trial_settings.setlist_api_key,
+                SETLIST_MCP_DIR,
+                trace=trace,
+                crash_after=crash_after,
+                result_sink=store.save_mcp_result,
+            )
+        mcp.start()
+        specs = (*specs, *mcp.specs, *OPENING_ACT_SPECS)
+        registry = {
+            **registry,
+            **mcp.registry(),
+            **OpeningActTools(api, store, trace=trace).registry(),
+        }
+    previews: list[dict[str, Any]] = []
+    decide = _approval_handler(case_id)
+
+    def approve(request: Any) -> ApprovalDecision:
+        decision = decide(request)
+        previews.append(
+            {
+                "tool": request.tool_name,
+                "summary": request.summary,
+                "tracks": list(request.track_lines),
+                "response": decision.response,
+            }
+        )
+        return decision
+
+    executor = ToolExecutor(
+        registry, specs=specs, approval_gate=gate, approval_handler=approve
+    )
     model = ModelClient(trial_settings, mode)
     working_memory = WorkingMemoryService(
         model,
@@ -362,26 +551,59 @@ def _compose_trial(
     )
     working_memory.reset_session_state()
     step_limit = injection.max_steps if injection and injection.max_steps else MAX_STEPS
+    system_prompt = LIVE_SYSTEM_PROMPT if use_mcp else SYSTEM_PROMPT
     loop = AgentLoop(
         model,
         executor,
-        SYSTEM_PROMPT.read_text(encoding="utf-8"),
+        system_prompt.read_text(encoding="utf-8"),
+        route=partial(route_request, specs=specs),
         max_steps=step_limit,
         trace=trace,
         working_memory=working_memory,
+        # The midterm configuration has none of the final project's patterns.
+        validator=build_validator(disabled) if use_mcp else None,
+        reflector=build_reflector(disabled) if use_mcp else None,
     )
+    agent: AgentLoop | Supervisor = loop
+    if use_mcp and "multiagent" not in disabled:
+
+        def make_worker(name: str, max_steps: int) -> AgentLoop:
+            return AgentLoop(
+                model,
+                executor,
+                WORKER_PROMPTS[name].read_text(encoding="utf-8"),
+                max_steps=max_steps,
+                trace=trace,
+                working_memory=working_memory,
+                reflector=build_reflector(disabled),
+            )
+
+        agent = Supervisor(
+            loop,
+            make_worker,
+            model,
+            SUPERVISOR_PROMPT.read_text(encoding="utf-8"),
+            store,
+            CheckpointStore(memory_root / "checkpoints", evaluation_user),
+            specs,
+            trace=trace,
+            total_steps=(
+                injection.max_steps if injection and injection.max_steps else RUN_STEPS
+            ),
+            output=lambda _: None,
+        )
     # The controller is used for same-session setup turns and hot-state references.
     # It is intentionally not closed: evaluation measures one request and must not
     # add end-of-session summarization calls or write synthetic episodic memories.
     controller = SessionController(
-        loop,
+        agent,
         episodic_store,
         SessionMemoryService(model, episodic_store, trace=trace),
         evaluation_user,
         session_id,
         trace=trace,
     )
-    return controller, trace, personal_store
+    return Trial(controller, trace, personal_store, cache, mcp, previews)
 
 
 def _read_trace(path: Path, request_id: str) -> list[dict[str, Any]]:
@@ -397,7 +619,8 @@ def _structural_correct(case: dict[str, Any], result: AgentResult) -> bool:
     """Score objective status/tool constraints; prose remains in review.jsonl."""
     expected = case["expected"]
     called = {observation.tool_name for observation in result.observations}
-    if result.status != expected["status"]:
+    # Some feature requests have more than one honest status, fixed before the runs.
+    if result.status not in expected.get("status_any_of", [expected["status"]]):
         return False
     if not set(expected.get("required_tools", [])).issubset(called):
         return False
@@ -415,7 +638,10 @@ def _metrics(
     result: AgentResult,
     events: list[dict[str, Any]],
     latency_s: float,
+    config: str,
 ) -> dict[str, Any]:
+    mcp_calls = [event for event in events if event["event"] == "mcp_call"]
+    plans = [event for event in events if event["event"] == "plan"]
     llm = [event for event in events if event["event"] == "llm_call"]
     completed_tools = [
         event
@@ -454,7 +680,28 @@ def _metrics(
         # Online cost is provider-reported; local inference has no API charge.
         "est_cost_usd": f"{sum(costs):.6f}",
         "latency_s": f"{latency_s:.3f}",
+        "config": config,
+        "agents": "+".join(("supervisor", *result.agents)) if result.agents else "single",
+        "mcp_calls": len(mcp_calls),
+        "mcp_errors": sum(not event.get("success") for event in mcp_calls),
+        # A rejected plan that was proposed again counts as one revision.
+        "plan_revisions": max(0, len(plans) - 1),
+        "reflections": result.reflections,
+        "validator_revisions": result.validator_revisions,
+        "resumed": str(result.resumed).lower(),
+        # Part 6 (human oversight) was not attempted.
+        "escalations": 0,
+        "overrides": 0,
     }
+
+
+def _service_failures(result: AgentResult) -> list[str]:
+    """List tools an outside service failed, so a cell can be marked, not counted."""
+    return [
+        f"{item.tool_name}: {item.result.error}"
+        for item in result.observations
+        if item.result.error_category == "transient"
+    ]
 
 
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -479,12 +726,16 @@ def _manifest(
     selected_ids: list[str],
     base_only: bool,
     mode: str,
+    config: str,
+    use_mcp: bool,
 ) -> dict[str, Any]:
+    variance_ids = [] if base_only else [i for i in DEFAULT_VARIANCE_IDS if i in selected_ids]
     tags = _ollama_tags(settings.local_llm_url) if mode == "offline" else {}
     selected = {evaluated_cheap, evaluated_expensive}
     return {
         "evaluation_started_at": started_at,
         "evaluation_mode": mode,
+        "config": config,
         "write_policy": (
             "enabled with case-scoped deterministic approvals; delete_playlist always declined"
             if allow_writes
@@ -499,18 +750,9 @@ def _manifest(
         "trials": {
             "base_requests": len(selected_ids),
             "selected_request_ids": selected_ids,
-            "variance_request_ids": (
-                []
-                if base_only
-                else [item for item in DEFAULT_VARIANCE_IDS if item in selected_ids]
-            ),
-            "runs_for_variance_requests": 1 if base_only else 3,
-            "expected_rows": len(selected_ids)
-            + (
-                0
-                if base_only
-                else 2 * sum(item in selected_ids for item in DEFAULT_VARIANCE_IDS)
-            ),
+            "variance_request_ids": variance_ids,
+            "runs_for_variance_requests": 3 if variance_ids else 1,
+            "expected_rows": len(selected_ids) + 2 * len(variance_ids),
         },
         "models": {
             "configured": {
@@ -537,8 +779,8 @@ def _manifest(
         },
         "embedding_model": DEFAULT_EMBEDDING_MODEL_ID,
         "procedural_prompt": {
-            "version": "system_v4",
-            "sha256": _sha256(SYSTEM_PROMPT),
+            "version": (LIVE_SYSTEM_PROMPT if use_mcp else SYSTEM_PROMPT).stem,
+            "sha256": _sha256(LIVE_SYSTEM_PROMPT if use_mcp else SYSTEM_PROMPT),
         },
         "runtime": {
             "python": platform.python_version(),
@@ -553,18 +795,13 @@ def _manifest(
             "note": "git_revision is null when the submitted directory has no Git metadata",
         },
         "scoring": {
-            "correct_column": "exact expected status plus required/one-of/forbidden tool constraints",
+            "correct_column": "expected status plus required/one-of/forbidden tool constraints",
             "answer_review": "full answer and predefined prose outcome are retained in review.jsonl for human audit",
             "cost": (
                 "0 USD API cost; electricity and hardware amortization excluded"
                 if mode == "offline"
                 else "provider-reported OpenRouter usage cost"
             ),
-        },
-        "smoke_tests": {
-            "configured_pair": "failed forced action/final function-call contract",
-            "qwen2_5_pair": "failed routing/action function-call smoke test",
-            "evaluated_pair": "completed forced final_answer smoke test",
         },
     }
 
@@ -574,6 +811,30 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--mode", choices=("offline", "online"), default="offline")
     parser.add_argument("--cheap-model")
     parser.add_argument("--expensive-model")
+    parser.add_argument(
+        "--dataset",
+        choices=("midterm", "feature"),
+        default="midterm",
+        help="The frozen 30-request set, or the 10-request feature set (writes stay off).",
+    )
+    parser.add_argument(
+        "--disable",
+        action="append",
+        choices=DISABLEABLE_PATTERNS,
+        default=[],
+        metavar="PATTERN",
+        help="Turn off one pattern for an ablation; repeat for several.",
+    )
+    parser.add_argument(
+        "--ablation",
+        action="store_true",
+        help="With one --disable: run that pattern's subset of the feature set.",
+    )
+    parser.add_argument(
+        "--no-mcp",
+        action="store_true",
+        help="The midterm configuration: no setlist server and none of the patterns.",
+    )
     parser.add_argument(
         "--ids",
         nargs="*",
@@ -609,10 +870,27 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
-    dataset_path = EVALUATION_DIR / "agent_requests.json"
-    dataset, cases = _load_requests(dataset_path)
+    feature = args.dataset == "feature"
+    if feature and (args.allow_writes or args.no_mcp):
+        raise SystemExit("the feature set runs with MCP on and writes off")
+    if args.ablation and (not feature or len(args.disable) != 1 or args.ids):
+        raise SystemExit("--ablation needs --dataset feature and exactly one --disable")
+    if args.disable and args.no_mcp:
+        raise SystemExit("--no-mcp already turns every pattern off")
+    config = config_name(args.disable, mcp=not args.no_mcp)
+    if feature:
+        dataset_path = EVALUATION_DIR / "feature_requests.json"
+        dataset, cases = _load_feature_requests(
+            dataset_path, EVALUATION_DIR / "opening_act_golden.json"
+        )
+    else:
+        dataset_path = EVALUATION_DIR / "agent_requests.json"
+        dataset, cases = _load_requests(dataset_path)
     by_id = {case["request_id"]: case for case in cases}
     selected_ids = args.ids or [case["request_id"] for case in cases]
+    if args.ablation:
+        selected_ids = dataset["ablation_subsets"][args.disable[0]]
+    base_only = args.base_only or feature
     unknown = set(selected_ids) - by_id.keys()
     if unknown:
         raise SystemExit(f"unknown request IDs: {sorted(unknown)}")
@@ -635,17 +913,26 @@ def main() -> int:
             output_root / "results.csv" if args.allow_writes else RUNS_DIR / "results.csv"
         )
     review_path = output_root / "review.jsonl"
-    manifest_path = output_root / "manifest.json"
+    # One manifest per configuration, since several share an output folder.
+    manifest_path = output_root / f"manifest_{args.dataset}_{config}.json"
     trace_root = output_root / "traces"
     memory_root_base = output_root / "memory"
     output_root.mkdir(parents=True, exist_ok=True)
 
+    if args.output_name and results_path.exists() and not args.resume:
+        raise SystemExit(
+            f"{args.output_name} already has results; add --resume to append to them"
+        )
     existing_rows: list[dict[str, Any]] = []
     completed: set[tuple[str, int]] = set()
     if args.resume and results_path.exists():
         with results_path.open(encoding="utf-8", newline="") as source:
             existing_rows = list(csv.DictReader(source))
-        completed = {(row["request_id"], int(row["run"])) for row in existing_rows}
+        if existing_rows and set(existing_rows[0]) != set(CSV_FIELDS):
+            raise SystemExit("results.csv has other columns; choose a new --output-name")
+        completed = {
+            (row["request_id"], int(row["run"]), row["config"]) for row in existing_rows
+        }
 
     started_at = datetime.now(timezone.utc).isoformat()
     base_settings = Settings.from_environment()
@@ -686,8 +973,10 @@ def main() -> int:
         started_at=started_at,
         allow_writes=args.allow_writes,
         selected_ids=selected_ids,
-        base_only=args.base_only,
+        base_only=base_only,
         mode=args.mode,
+        config=config,
+        use_mcp=not args.no_mcp,
     )
     manifest_path.write_text(
         json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
@@ -697,7 +986,7 @@ def main() -> int:
     trials: list[tuple[dict[str, Any], int]] = []
     for request_id in selected_ids:
         trials.append((by_id[request_id], 1))
-    if not args.base_only:
+    if not base_only:
         for request_id in DEFAULT_VARIANCE_IDS:
             if request_id in selected_ids:
                 trials.extend((by_id[request_id], run) for run in (2, 3))
@@ -706,7 +995,7 @@ def main() -> int:
     review_mode = "a" if args.resume else "w"
     with review_path.open(review_mode, encoding="utf-8") as review_file:
         for index, (case, run) in enumerate(trials, start=1):
-            key = (case["request_id"], run)
+            key = (case["request_id"], run, config)
             if key in completed:
                 print(f"[{index}/{len(trials)}] {key[0]} run {run}: already complete")
                 continue
@@ -715,11 +1004,13 @@ def main() -> int:
             injection = (
                 InjectionConfig.from_file(INJECTIONS_DIR / injection_name)
                 if injection_name
-                else None
+                else (
+                    InjectionConfig(**case["injection"]) if "injection" in case else None
+                )
             )
             # A fresh suffix prevents an interrupted/non-resume rerun from seeing
             # preferences or hot state left by an earlier evaluation attempt.
-            trial_memory = memory_root_base / f"{key[0]}-run-{run}-{uuid4()}"
+            trial_memory = memory_root_base / f"{config}-{key[0]}-run-{run}-{uuid4()}"
             setup_assessment = _live_setup_assessment(
                 key[0], settings, allow_writes=args.allow_writes
             )
@@ -729,7 +1020,7 @@ def main() -> int:
                     "frozen setup is not present; retaining result with annotation",
                     flush=True,
                 )
-            controller, trace, personal_store = _compose_trial(
+            trial = _compose_trial(
                 settings=settings,
                 case_id=key[0],
                 run=run,
@@ -738,23 +1029,29 @@ def main() -> int:
                 injection=injection,
                 allow_writes=args.allow_writes,
                 mode=args.mode,
+                disabled=args.disable,
+                use_mcp=not args.no_mcp,
+                fixture=case.get("fixture"),
+                cache_dir=output_root / "musicbrainz_cache" if feature else None,
             )
+            controller, trace = trial.controller, trial.trace
             try:
                 for setup_turn in case.get("setup_turns", []):
                     controller.handle(setup_turn)
                 started = time.monotonic()
                 result = controller.handle(case["request"])
                 latency_s = time.monotonic() - started
-                current_request_id = trace._request_id
+                current_request_id = trace.request_id
                 assert current_request_id is not None
                 trace.close()
                 events = _read_trace(trace.path, current_request_id)
-                row = _metrics(case, run, result, events, latency_s)
+                row = _metrics(case, run, result, events, latency_s, config)
                 rows.append(row)
                 _write_csv(results_path, rows)
                 review_record = {
                     "request_id": key[0],
                     "run": run,
+                    "config": config,
                     "category": case["category"],
                     "request": case["request"],
                     "setup": case.get("setup", []),
@@ -769,7 +1066,15 @@ def main() -> int:
                         "route_fallback": result.route.used_fallback,
                         "tools": [item.tool_name for item in result.observations],
                         "diagnostic": result.diagnostic,
+                        "write_previews": trial.previews,
                     },
+                    "service_failures": _service_failures(result),
+                    # A cell served from the cache spends less time on the network.
+                    "musicbrainz_cache": (
+                        {"hits": trial.cache.hits, "misses": trial.cache.misses}
+                        if trial.cache is not None
+                        else None
+                    ),
                     "structural_correct": row["correct"] == "true",
                     "trace": trace.path.relative_to(ROOT).as_posix(),
                 }
@@ -788,8 +1093,7 @@ def main() -> int:
                 )
                 raise
             finally:
-                trace.close()
-                personal_store.close()
+                trial.close()
 
     print(f"Wrote {len(rows)} rows to {results_path}")
     print(f"Review evidence: {review_path}")

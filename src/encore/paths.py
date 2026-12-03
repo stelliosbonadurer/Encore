@@ -22,6 +22,8 @@ SYSTEM_PROMPT = PROMPTS_DIR / "system_v4.md"
 LIVE_SYSTEM_PROMPT = PROMPTS_DIR / "system_v5.md"
 # The validator's own prompt (final project, Part 4A).
 VALIDATOR_PROMPT = PROMPTS_DIR / "validator_v4.md"
+# The reflexion note's own prompt (final project, Part 2B).
+REFLEXION_PROMPT = PROMPTS_DIR / "reflexion_v2.md"
 
 # Versioned evaluation inputs (datasets and fault-injection fixtures).
 EVALUATION_DIR = PROJECT_ROOT / "evaluation"

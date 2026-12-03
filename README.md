@@ -39,7 +39,7 @@ python -m encore online --chat
 python -m encore online --chat --allow-writes
 
 # Turn one agent pattern off for an ablation
-python -m encore online --chat --disable validator
+python -m encore online --chat --disable validator   # or: --disable reflexion
 
 # Reproducible evaluation fault injection
 python -m encore online --chat \
@@ -234,6 +234,30 @@ through `setlist-mcp`, `rank_setlist_songs`, `match_setlist_songs`,
   to memory, and the model sees setlist data only as delimited untrusted text: one short
   line per show, while the session keeps the full page for counting and matching.
 
+## Reflexion
+
+After a recoverable failure a cheap model writes one short `[REFLECTION]` note on what
+went wrong and what to try next, and the next steps see every note so far. Code decides
+when (`reflexion.py`):
+
+- **Tool error:** a read was rejected for its input or found nothing. An empty
+  `find_playlists` and account writes never count.
+- **False "done":** the model signals it is finished, but a read failed and nothing made
+  good its result. Refused once.
+- **Bad format:** a reply that is not one valid tool call (one note per streak), or a
+  malformed final answer (retried once, only with a new note).
+- **Service down:** a read failed all its retries and another offered tool that has not
+  run can do the same step. Only `lookup_artist` and `setlist_search_artists` qualify.
+  Without reflexion the request stops there.
+
+At most 3 notes are asked for per request. Notes are kept outside the conversation history,
+so compression cannot remove them, and are advice only. Account writes never trigger a
+note, are never retried and still need approval. A failed note call changes nothing.
+
+Each note is a `reflection` trace event. Repeating the same call, or signalling "done"
+again with nothing tried in between, is a `reflection_ignored` event.
+`--disable reflexion` turns it off. The evaluation runner does not use it.
+
 ## Answer validator
 
 Before a final answer reaches the user, code collects the facts from this request's tool
@@ -297,6 +321,7 @@ All modules live in `src/encore/`.
 | `mcp_client/` | setlist-mcp connection, allowlist, short setlist text, untrusted wrapping, error mapping |
 | `tracing.py` | Sanitized rubric-facing JSONL traces |
 | `validator.py` | Facts and one-call check of the final answer |
+| `reflexion.py` | When a failure gets a note, and the one-call note |
 | `structured_output.py` | Shared strict parser for forced model calls |
 
 ## Privacy and observability

@@ -1,5 +1,15 @@
 # Prompt changelog
 
+## reflexion_v2
+
+- Correct the failed call first; no listening, feedback or playlist reads unless the request
+  is about them. In the first live run v1 suggested the user's recent listens after a
+  misspelled artist name.
+
+## reflexion_v1
+
+- Added the reflexion note's own prompt. Used only by the note call after a failure.
+
 ## validator_v4
 
 - Removed the `song_list_complete` check: it flagged an honest answer that could list

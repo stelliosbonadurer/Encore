@@ -17,6 +17,13 @@ import jsonschema
 
 from encore.contracts import POLICY_HALT_PREFIX, ToolResult, fail
 from encore.model_client import ModelClient
+from encore.reflexion import (
+    ReflectionLog,
+    Reflector,
+    is_reflectable_error,
+    unresolved_failure,
+    untried_alternative,
+)
 from encore.router import RouteDecision, fallback_decision, route_request
 from encore.structured_output import parse_forced_arguments
 from encore.tool_catalog import FINAL_ANSWER_SPEC
@@ -33,6 +40,10 @@ from encore.working_memory import WorkingMemoryService
 
 # Twelve model action steps is the assignment's deterministic runaway guard.
 MAX_STEPS = 12
+INVALID_FINAL_DIAGNOSTIC = (
+    "The expensive model returned an invalid final_answer payload. "
+    "Try a model with reliable tool-calling support."
+)
 # Local models occasionally need several schema-correction turns, especially in
 # multi-track workflows. Six still stops a genuine format loop well before the
 # twelve-step request bound without terminating after a brief provider wobble.
@@ -127,6 +138,8 @@ class AgentResult:
     diagnostic: str | None = None
     # Rewrites requested by the validator (Part 8 results column).
     validator_revisions: int = 0
+    # Reflexion notes asked for (Part 8 results column).
+    reflections: int = 0
 
 
 # Injection keeps router behavior independently testable without network calls.
@@ -149,6 +162,7 @@ class AgentLoop:
         verbosity: int = 0,
         progress_output: Callable[[str], None] = print,
         validator: Validator | None = None,
+        reflector: Reflector | None = None,
     ) -> None:
         # Model access remains behind one injected provider/tier boundary.
         # When tracing is enabled, every router/main/final model call is covered.
@@ -170,6 +184,8 @@ class AgentLoop:
         self._progress_output = progress_output
         # Optional single-agent pattern; None is the ablation's "off" side.
         self._validator = validator
+        # Optional planning pattern; None is the ablation's "off" side.
+        self._reflector = reflector
         # A positive bound guarantees the loop can never spin indefinitely.
         if max_steps < 1:
             raise ValueError("max_steps must be positive")
@@ -652,11 +668,8 @@ class AgentLoop:
                     f"(HTTP {status_code}). Check the configured expensive model "
                     "and provider availability."
                 )
-            elif isinstance(exc, (json.JSONDecodeError, ValueError)):
-                diagnostic = (
-                    "The expensive model returned an invalid final_answer payload. "
-                    "Try a model with reliable tool-calling support."
-                )
+            elif isinstance(exc, (ValueError, jsonschema.ValidationError)):
+                diagnostic = INVALID_FINAL_DIAGNOSTIC
             else:
                 diagnostic = (
                     "Expensive finalization failed "
@@ -692,6 +705,59 @@ class AgentLoop:
         if payload["status"] == "answered":
             payload["status"] = "answered_low_confidence"
         return payload
+
+    def _reflect(
+        self,
+        log: ReflectionLog,
+        trigger: str,
+        *,
+        request: str,
+        route: RouteDecision,
+        observations: list[ToolObservation],
+        error: str,
+        tool: str | None = None,
+        args: dict[str, Any] | None = None,
+        error_category: str | None = None,
+    ) -> int:
+        """Write one note about a failure, within the limit. Returns model calls made."""
+        if self._reflector is None or log.exhausted:
+            return 0
+        log.attempts += 1
+        event: dict[str, Any] = {
+            "trigger": trigger,
+            "tool": tool,
+            "args": args,
+            "error_category": error_category,
+            "message": error,
+            "attempt": log.attempts,
+        }
+        try:
+            note = self._reflector.reflect(
+                self._client,
+                request=request,
+                step={"trigger": trigger, "tool": tool, "args": args},
+                error=error,
+                observations=observations,
+                offered_tools=route.tools,
+                notes=log.notes,
+            )
+        except TraceWriteError:
+            raise
+        except Exception as exc:
+            # A failed note changes nothing; the run goes on without it.
+            self._write_trace(
+                "reflection", **event, note=None, reflection_error=type(exc).__name__
+            )
+            self._show(1, f"[reflection] {trigger}: no note ({type(exc).__name__})")
+            return 1
+        log.notes.append(note)
+        if tool is not None and args is not None:
+            key = self._proposal_key(tool, args)
+            if key is not None:
+                log.reflected_keys.add(key)
+        self._write_trace("reflection", **event, note=note, reflection_error=None)
+        self._show(1, f"[reflection] {trigger}: {note}")
+        return 1
 
     def _validate(
         self,
@@ -821,6 +887,8 @@ class AgentLoop:
         duplicate_rejections: dict[str, int] = {}
         failed_executions_by_tool: dict[str, int] = {}
         consecutive_invalid_outputs = 0
+        # Reflexion notes live here, not in history, so compression cannot drop them.
+        reflections = ReflectionLog()
         # The structural compression trigger resets after each successful summary.
         tool_results_since_compression = 0
         # A failed optional compaction must not invalidate completed account work.
@@ -929,7 +997,7 @@ class AgentLoop:
                 )
                 response = self._client.chat(
                     self._messages(
-                        history,
+                        [*history, note] if (note := reflections.message()) else history,
                         objective=request,
                         retrieved_memories=retrieved_memories,
                     ),
@@ -962,6 +1030,16 @@ class AgentLoop:
                     1,
                     f"[step {step_number}] invalid model output; requesting correction",
                 )
+                # One note per streak, so format trouble cannot use up the limit.
+                if consecutive_invalid_outputs == 1:
+                    model_calls += self._reflect(
+                        reflections,
+                        "bad_format",
+                        request=request,
+                        route=route,
+                        observations=observations,
+                        error="The reply was not exactly one complete tool call.",
+                    )
                 history.append(
                     self._correction(
                         "it must contain exactly one complete tool call; do not "
@@ -993,6 +1071,43 @@ class AgentLoop:
                         )
                     )
                     continue
+                # Saying "done" after a failure nothing made good is refused once.
+                unresolved = (
+                    unresolved_failure(observations)
+                    if self._reflector is not None and step_number < self._max_steps
+                    else None
+                )
+                if (
+                    unresolved is not None
+                    and reflections.refused_final_at is None
+                    and not reflections.exhausted
+                ):
+                    reflections.refused_final_at = tool_calls
+                    model_calls += self._reflect(
+                        reflections,
+                        "false_done",
+                        request=request,
+                        route=route,
+                        observations=observations,
+                        error=unresolved.result.error or "The tool failed.",
+                        tool=unresolved.tool_name,
+                        error_category=unresolved.result.error_category,
+                    )
+                    history.append(
+                        self._correction(
+                            f"{unresolved.tool_name} failed and nothing has made good "
+                            "its result; if nothing offered can, call final_answer again"
+                        )
+                    )
+                    continue
+                if reflections.refused_final_at == tool_calls:
+                    # The same "done" signal with nothing tried in between.
+                    self._write_trace(
+                        "reflection_ignored",
+                        tool="final_answer",
+                        args=None,
+                        attempt=reflections.attempts,
+                    )
                 signaled_final = True
                 break
 
@@ -1043,6 +1158,13 @@ class AgentLoop:
                     "choose a different necessary action or call final_answer."
                 )
                 self._show(1, f"[loop guard] rejected duplicate {tool_name}")
+                if proposal_key in reflections.reflected_keys:
+                    self._write_trace(
+                        "reflection_ignored",
+                        tool=tool_name,
+                        args=traced_arguments,
+                        attempt=reflections.attempts,
+                    )
                 self._write_trace(
                     "tool_call",
                     phase="rejected_duplicate",
@@ -1242,8 +1364,14 @@ class AgentLoop:
                 forced_status = "stuck"
                 break
             # Executor-owned retries have already been exhausted. More model
-            # proposals cannot repair the same transient transport outcome.
-            if report.result.error_category == "transient":
+            # proposals cannot repair the same transient transport outcome, unless
+            # reflexion is on and another offered tool can do the same step (F15).
+            service_down = report.result.error_category == "transient"
+            if service_down and (
+                self._reflector is None
+                or reflections.exhausted
+                or untried_alternative(tool_name, route.tools, observations) is None
+            ):
                 forced_status = "stuck"
                 break
             # A declined exact write is terminal for this request by assignment.
@@ -1253,6 +1381,19 @@ class AgentLoop:
             if self._unmarked_delete_forbidden(request, tool_name, report.result):
                 forced_status = "policy_halt"
                 break
+            # All stops are behind us, so the request goes on and a note can help.
+            if service_down or is_reflectable_error(tool_name, report.result):
+                model_calls += self._reflect(
+                    reflections,
+                    "service_down" if service_down else "tool_error",
+                    request=request,
+                    route=route,
+                    observations=observations,
+                    error=report.result.error or "The tool failed.",
+                    tool=tool_name,
+                    args=traced_arguments,
+                    error_category=report.result.error_category,
+                )
 
             if self._working_memory is not None and not compression_disabled:
                 # Hot state is code-owned and therefore survives generated summaries.
@@ -1314,6 +1455,31 @@ class AgentLoop:
             retrieved_memories=retrieved_memories,
             observations=tuple(observations),
         )
+        if not finalized and final_diagnostic == INVALID_FINAL_DIAGNOSTIC:
+            # Trigger (c): one retry of a malformed final answer, only with a new note.
+            known_notes = len(reflections.notes)
+            model_calls += self._reflect(
+                reflections,
+                "bad_format",
+                request=request,
+                route=route,
+                observations=observations,
+                error="The final answer did not fit its required structure.",
+                tool="final_answer",
+            )
+            if len(reflections.notes) > known_notes:
+                model_calls += 1
+                final_payload, finalized, final_diagnostic = self._finalize(
+                    history,
+                    forced_status,
+                    objective=request,
+                    retrieved_memories=retrieved_memories,
+                    observations=tuple(observations),
+                    revision_request=(
+                        "Your previous final response did not fit the required "
+                        f"structure. {reflections.notes[-1]}"
+                    ),
+                )
         # Code-written fallback answers make no model claims, so they are not checked.
         validator_revisions = 0
         if self._validator is not None and finalized:
@@ -1369,6 +1535,7 @@ class AgentLoop:
             ),
             diagnostic=final_diagnostic,
             validator_revisions=validator_revisions,
+            reflections=reflections.attempts,
         )
         # Final is the compact terminal record graders can locate without replay.
         self._write_trace(

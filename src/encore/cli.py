@@ -26,12 +26,14 @@ from encore.opening_act import OPENING_ACT_SPECS, OpeningActStore, OpeningActToo
 from encore.paths import (
     KNOWLEDGE_DIR,
     LIVE_SYSTEM_PROMPT,
+    REFLEXION_PROMPT,
     SETLIST_MCP_DIR,
     SYSTEM_PROMPT,
     TRACES_DIR,
     VALIDATOR_PROMPT,
     resolve_memory_root,
 )
+from encore.reflexion import Reflector
 from encore.retention import RetentionPlan, RetentionService
 from encore.semantic_memory import (
     SemanticMemoryStore,
@@ -53,7 +55,7 @@ from encore.write_tools import WriteTools
 from encore.working_memory import WorkingMemoryService
 
 # Patterns that --disable can turn off for the Part 8 ablations.
-DISABLEABLE_PATTERNS = ("validator",)
+DISABLEABLE_PATTERNS = ("validator", "reflexion")
 
 
 def parse_utc_datetime(value: str) -> datetime:
@@ -99,6 +101,13 @@ def build_validator(disabled: list[str]) -> Validator | None:
     if "validator" in disabled:
         return None
     return Validator(VALIDATOR_PROMPT.read_text(encoding="utf-8"))
+
+
+def build_reflector(disabled: list[str]) -> Reflector | None:
+    """Return the reflexion note writer, or None when --disable turned it off."""
+    if "reflexion" in disabled:
+        return None
+    return Reflector(REFLEXION_PROMPT.read_text(encoding="utf-8"))
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -463,6 +472,7 @@ def main(argv: list[str] | None = None) -> int:
         working_memory=working_memory,
         verbosity=args.verbosity,
         validator=build_validator(args.disable),
+        reflector=build_reflector(args.disable),
     )
     # Session closure will call this service even after a failed agent request.
     # Composition alone performs neither summarization nor an embedding write.

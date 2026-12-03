@@ -40,6 +40,9 @@ TraceEvent = Literal[
     "draft",
     # Final project, Part 4A: one line per check of a final answer.
     "validator",
+    # Final project, Part 2B: a note after a failure, and a note that was not followed.
+    "reflection",
+    "reflection_ignored",
 ]
 
 # Each category accepts only fields needed to audit the corresponding behavior.
@@ -133,6 +136,22 @@ EVENT_FIELDS: dict[str, frozenset[str]] = {
             "validator_error",
         }
     ),
+    "reflection": frozenset(
+        {
+            # Which rule fired: tool_error, false_done, bad_format or service_down.
+            "trigger",
+            "tool",
+            "args",
+            "error_category",
+            "message",
+            # 1 to 3 within one request.
+            "attempt",
+            "note",
+            # Exception class when no note could be written.
+            "reflection_error",
+        }
+    ),
+    "reflection_ignored": frozenset({"tool", "args", "attempt"}),
     # MCP events carry the server identity negotiated at initialize so every
     # MCP record in a trace names the exact server, version, and protocol.
     "mcp_init": frozenset(

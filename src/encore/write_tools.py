@@ -240,6 +240,26 @@ class WriteTools:
             )
         return None, body.get("playlist") or {}, metadata.get("title") or ""
 
+    def _tracks_match(
+        self, playlist_mbid: str | None, recording_mbids: list[str]
+    ) -> bool | None:
+        """Compare a playlist's saved tracks with a list; None means unknown."""
+        if playlist_mbid is None:
+            return None
+        status, body, _ = self.client.request(
+            "GET",
+            f"{LB_API}/playlist/{playlist_mbid}",
+            params={"fetch_metadata": "false"},
+            auth=True,
+            timeout=SLOW_READ_TIMEOUT_S,
+        )
+        if status != 200 or not isinstance(body, dict):
+            return None
+        tracks = (body.get("playlist") or {}).get("track", [])
+        return [_identifier_mbid(track.get("identifier")) for track in tracks] == list(
+            recording_mbids
+        )
+
     def create_playlist(
         self,
         title: str,
@@ -301,12 +321,23 @@ class WriteTools:
         )
         if existing:
             existing_mbid = _identifier_mbid(existing.get("identifier"))
+            # Reuse changes nothing, so say whether the saved tracks are the
+            # approved ones. Otherwise a reuse could pass as a save.
+            tracks_match = self._tracks_match(existing_mbid, recording_mbids)
             result = ok(
                 {
                     "playlist_mbid": existing_mbid,
                     "title": normalized_title,
                     "created": False,
                     "reused": True,
+                    "tracks_match": tracks_match,
+                    "note": {
+                        True: "This playlist already has exactly these tracks.",
+                        False: "A playlist with this title exists with different tracks. "
+                        "It was not changed, and the approved tracks were not saved.",
+                        None: "A playlist with this title exists. Its tracks could not be "
+                        "checked, it was not changed, and nothing was saved.",
+                    }[tracks_match],
                 }
             )
             return self._finish(

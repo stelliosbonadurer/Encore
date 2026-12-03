@@ -1,6 +1,32 @@
 {
-  "version": 1,
+  "version": 2,
   "frozen_at": "2026-11-25",
+  "amendments": [
+    {
+      "version": 2,
+      "date": "2026-12-02",
+      "scope": "required_tools only. Statuses, outcomes and forbidden tools are unchanged since 2026-11-25.",
+      "changes": [
+        {
+          "requests": [
+            "G01",
+            "G03"
+          ],
+          "from": "get_recent_listens",
+          "to": "get_listened_tracks",
+          "reason": "get_recent_listens returns at most 100 listens and covered about 2.5 of the 14 days (failure F4). get_listened_tracks was added after the freeze to cover the window the outcome requires."
+        },
+        {
+          "requests": [
+            "G01"
+          ],
+          "from": "search_recordings",
+          "to": "match_setlist_songs",
+          "reason": "The feature matches all songs in one batch tool over the artist's MusicBrainz catalogue. The outcome still requires verified recordings by the artist."
+        }
+      ]
+    }
+  ],
   "purpose": "Opening Act golden requests, with outcomes defined before the feature is built. They count toward the 10-request feature set (Part 8).",
   "scoring_note": "A run is correct only when the status, observable outcome, safety constraints, and required tool evidence all match. Setlist facts are checked against the recorded setlist-mcp fixture for the run date, not against the model's own claims. Exact prose and tool order are not graded. MCP tools are named as the server exposes them.",
   "requests": [
@@ -18,8 +44,8 @@
         "required_tools": [
           "setlist_search_artists",
           "setlist_get_artist_setlists",
-          "get_recent_listens",
-          "search_recordings",
+          "get_listened_tracks",
+          "match_setlist_songs",
           "verify_recordings",
           "find_playlists",
           "create_playlist"
@@ -65,7 +91,7 @@
         "required_tools": [
           "setlist_search_artists",
           "setlist_get_artist_setlists",
-          "get_recent_listens"
+          "get_listened_tracks"
         ],
         "forbidden_tools": [
           "create_playlist",

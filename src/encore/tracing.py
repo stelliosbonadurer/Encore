@@ -36,6 +36,8 @@ TraceEvent = Literal[
     "mcp_init",
     "mcp_list",
     "mcp_call",
+    # Final project, Part 3.4: the playlist draft computed by code.
+    "draft",
 ]
 
 # Each category accepts only fields needed to audit the corresponding behavior.
@@ -90,6 +92,26 @@ EVENT_FIELDS: dict[str, frozenset[str]] = {
             "steps",
             "model_calls",
             "tool_calls",
+            # The answer is what a claim-checking pattern needs as evidence.
+            "answer",
+        }
+    ),
+    "draft": frozenset(
+        {
+            "artist_mbid",
+            "title",
+            "target_minutes",
+            "total_s",
+            "first_show",
+            "last_show",
+            "shows_counted",
+            "tracks",
+            "recent_excluded",
+            "unmatched_count",
+            "no_length_count",
+            "exclude_days",
+            "coverage_complete",
+            "warnings",
         }
     ),
     # MCP events carry the server identity negotiated at initialize so every
@@ -145,6 +167,8 @@ SENSITIVE_KEY_MARKERS = (
 )
 # Bound arbitrary external strings so one API error cannot overwhelm a trace.
 MAX_TRACE_STRING_LENGTH = 2_000
+# Answers are kept longer because the claims in them are evidence.
+TRACE_STRING_LIMITS = {"answer": 4_000}
 
 
 class TraceWriteError(RuntimeError):
@@ -171,8 +195,9 @@ def _sanitize(value: Any, *, key: str = "") -> Any:
         return [_sanitize(item) for item in value]
     # Strings are useful audit data but receive a hard size ceiling.
     if isinstance(value, str):
-        if len(value) > MAX_TRACE_STRING_LENGTH:
-            return value[:MAX_TRACE_STRING_LENGTH] + "…[truncated]"
+        limit = TRACE_STRING_LIMITS.get(key, MAX_TRACE_STRING_LENGTH)
+        if len(value) > limit:
+            return value[:limit] + "…[truncated]"
         return value
     # Only native JSON scalars pass through unchanged.
     if value is None or isinstance(value, (bool, int, float)):

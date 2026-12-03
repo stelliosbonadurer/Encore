@@ -34,6 +34,11 @@ MAX_FAILED_EXECUTIONS_PER_TOOL = 3
 # LB Radio returns a candidate batch in one call. Changing its mode after a
 # successful response does not add required evidence and was a common loop.
 SINGLE_SUCCESS_TOOLS = frozenset({"lb_radio"})
+# Opening Act tools report a missing prerequisite as an input error. The same call
+# is worth repeating after another tool has supplied it; other tools are not exempt.
+REPEATABLE_AFTER_PROGRESS = frozenset(
+    {"rank_setlist_songs", "match_setlist_songs", "fit_warmup_playlist"}
+)
 # These are the only externally reportable ways one request may terminate.
 TerminationStatus = Literal[
     "answered",
@@ -283,6 +288,19 @@ class AgentLoop:
             sort_keys=True,
             separators=(",", ":"),
             allow_nan=False,
+        )
+
+    @staticmethod
+    def _progress_since(
+        earlier: ToolObservation, observations: list[ToolObservation]
+    ) -> bool:
+        """Say whether a different tool has succeeded after one observation."""
+        position = next(
+            index for index, item in enumerate(observations) if item is earlier
+        )
+        return any(
+            item.result.success and item.tool_name != earlier.tool_name
+            for item in observations[position + 1 :]
         )
 
     @staticmethod
@@ -859,6 +877,15 @@ class AgentLoop:
             )
             proposal_key = self._proposal_key(tool_name, traced_arguments)
             if proposal_key is not None and proposal_key in executed_proposals:
+                # A prerequisite that was missing may since have been supplied.
+                earlier = executed_proposals[proposal_key]
+                if (
+                    tool_name in REPEATABLE_AFTER_PROGRESS
+                    and not earlier.result.success
+                    and self._progress_since(earlier, observations)
+                ):
+                    del executed_proposals[proposal_key]
+            if proposal_key is not None and proposal_key in executed_proposals:
                 previous = executed_proposals[proposal_key]
                 duplicate_rejections[proposal_key] = (
                     duplicate_rejections.get(proposal_key, 0) + 1
@@ -1191,5 +1218,6 @@ class AgentLoop:
             steps=result.steps,
             model_calls=result.model_calls,
             tool_calls=result.tool_calls,
+            answer=result.answer,
         )
         return result

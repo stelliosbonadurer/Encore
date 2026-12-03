@@ -58,6 +58,7 @@ class McpToolset:
         transport: str = "stdio",
         crash_after: int | None = None,
         monotonic: Callable[[], float] = time.monotonic,
+        result_sink: Callable[[str, dict[str, Any], Any], None] | None = None,
     ) -> None:
         self._connection = connection
         self._allowlist = allowlist
@@ -67,6 +68,8 @@ class McpToolset:
         # Fault injection (Part 3.5): disconnect after this many tools/call requests.
         self._crash_after = crash_after
         self._monotonic = monotonic
+        # Session-only store for projected results (never a memory store).
+        self._result_sink = result_sink
         self._calls = 0
         self._specs: tuple[ToolSpec, ...] = ()
         self._available = False
@@ -184,7 +187,12 @@ class McpToolset:
             sent = {**arguments, **policy.fixed_arguments}
             try:
                 raw = self._connection.call_tool(name, sent)
-                result = map_call_result(raw, policy.project)
+                sink = self._result_sink
+                result = map_call_result(
+                    raw,
+                    policy.project,
+                    None if sink is None else lambda data: sink(name, arguments, data),
+                )
             except BaseException as exc:  # noqa: BLE001 - every failure is a ToolResult
                 if isinstance(exc, (KeyboardInterrupt, SystemExit)):
                     raise
@@ -236,6 +244,7 @@ def build_setlist_toolset(
     trace: TraceWriter | None = None,
     crash_after: int | None = None,
     call_timeout_s: float = 15.0,
+    result_sink: Callable[[str, dict[str, Any], Any], None] | None = None,
 ) -> McpToolset:
     """Compose the setlist.fm toolset. Call ``start()`` on the result to connect."""
     connection: Connection
@@ -249,7 +258,11 @@ def build_setlist_toolset(
         else:
             connection = McpConnection(params, call_timeout_s=call_timeout_s)
     return McpToolset(
-        connection, SETLIST_ALLOWLIST, trace=trace, crash_after=crash_after
+        connection,
+        SETLIST_ALLOWLIST,
+        trace=trace,
+        crash_after=crash_after,
+        result_sink=result_sink,
     )
 
 

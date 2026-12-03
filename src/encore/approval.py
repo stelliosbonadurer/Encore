@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -51,6 +52,8 @@ class ApprovalRequest:
     # Large operations add a second, stronger confirmation step.
     high_volume: bool
     high_volume_phrase: str | None
+    # One line per track for playlist create/add, so the user sees the exact list.
+    track_lines: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -148,7 +151,9 @@ class ApprovalGate:
     only call ``validate``/``complete``; they cannot manufacture confirmation.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, describe: Callable[[str], str] | None = None) -> None:
+        # Names a recording MBID from session evidence, never from model text.
+        self._describe = describe
         # This object identity never crosses the JSON/model boundary.
         self._issuer_token = object()
         # Active requests are small and exist only until completion/decline.
@@ -187,6 +192,19 @@ class ApprovalGate:
             fingerprint=operation_fingerprint(tool_name, copied),
             high_volume=high_volume,
             high_volume_phrase=phrase,
+            track_lines=self._track_lines(tool_name, copied),
+        )
+
+    def _track_lines(
+        self, tool_name: str, arguments: dict[str, Any]
+    ) -> tuple[str, ...]:
+        """List every track of a playlist create/add in the order it would be saved."""
+        if tool_name not in {"create_playlist", "add_playlist_items"}:
+            return ()
+        describe = self._describe or str
+        return tuple(
+            f"{position}. {describe(mbid)}"
+            for position, mbid in enumerate(arguments.get("recording_mbids") or [], 1)
         )
 
     def confirm(

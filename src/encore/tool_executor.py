@@ -73,6 +73,8 @@ class ConsoleApprovalHandler:
     def __call__(self, request: ApprovalRequest) -> ApprovalDecision:
         # Preview prose comes from deterministic code, never the reasoning model.
         self._write(f"Proposed account change: {request.summary}")
+        for line in request.track_lines:
+            self._write(f"  {line}")
         # A plain yes is required for every write; any other text declines.
         response = self._read("Approve this exact change? Type yes to approve: ")
         high_volume_response = ""

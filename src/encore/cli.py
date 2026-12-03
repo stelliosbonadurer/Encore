@@ -22,8 +22,10 @@ from encore.mcp_client.toolset import McpToolset, build_setlist_toolset
 from encore.memory_store import ArchiveStore, MemoryPrivacyManager, PersonalMemoryStore
 from encore.memory_tools import MemoryTools
 from encore.model_client import ModelClient
+from encore.opening_act import OPENING_ACT_SPECS, OpeningActStore, OpeningActTools
 from encore.paths import (
     KNOWLEDGE_DIR,
+    LIVE_SYSTEM_PROMPT,
     SETLIST_MCP_DIR,
     SYSTEM_PROMPT,
     TRACES_DIR,
@@ -299,9 +301,18 @@ def main(argv: list[str] | None = None) -> int:
     # Verification evidence lives only for this agent session.
     evidence = SessionEvidence()
     # The loop will use this gate to exchange confirmation for opaque permits.
-    approval_gate = ApprovalGate()
+    # Previews name tracks from verification evidence, never from model text.
+    approval_gate = ApprovalGate(describe=evidence.describe)
+    # Setlists and listening windows the Opening Act tools compute over. In-process
+    # and session-only; nothing here reaches a memory store.
+    opening_act_store = OpeningActStore()
     # Reads and writes share evidence so verification can authorize later tracks.
-    reads = ReadTools(client, settings.listenbrainz_user, evidence)
+    reads = ReadTools(
+        client,
+        settings.listenbrainz_user,
+        evidence,
+        history_sink=opening_act_store.save_history,
+    )
     # Writes receive every deterministic dependency explicitly.
     writes = WriteTools(
         client,
@@ -344,17 +355,19 @@ def main(argv: list[str] | None = None) -> int:
             SETLIST_MCP_DIR,
             trace=trace,
             crash_after=args.inject.mcp_crash_after if args.inject is not None else None,
+            result_sink=opening_act_store.save_mcp_result,
         )
         mcp_toolset.start()
     # The session catalog: fixed midterm tools plus discovered, allowlisted MCP tools.
-    session_specs = (
-        *IMPLEMENTED_TOOL_SPECS,
-        *(mcp_toolset.specs if mcp_toolset is not None else ()),
-    )
-    registry = {
-        **suite.registry(),
-        **(mcp_toolset.registry() if mcp_toolset is not None else {}),
-    }
+    # The Opening Act tools join only when the MCP feature is on.
+    session_specs = IMPLEMENTED_TOOL_SPECS
+    registry = suite.registry()
+    if mcp_toolset is not None:
+        opening_act = OpeningActTools(
+            client, opening_act_store, trace=trace, now=memory_clock
+        )
+        session_specs = (*session_specs, *mcp_toolset.specs, *OPENING_ACT_SPECS)
+        registry = {**registry, **mcp_toolset.registry(), **opening_act.registry()}
     # Executor owns schema validation, approval interaction, and retry policy.
     # It is composed now but does not prompt or run anything until the loop calls it.
     executor = ToolExecutor(
@@ -391,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
     # Model construction resolves no endpoint and sends no request until chat runs.
     model = ModelClient(settings, args.mode)
     # Versioned procedural memory is read locally and reinjected on every model call.
-    prompt_path = SYSTEM_PROMPT
+    prompt_path = LIVE_SYSTEM_PROMPT if mcp_toolset is not None else SYSTEM_PROMPT
     system_prompt = prompt_path.read_text(encoding="utf-8")
     # Working memory is active whenever a deletion identity is configured.
     working_memory = (

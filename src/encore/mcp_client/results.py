@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 from mcp.shared.exceptions import McpError
@@ -82,8 +83,16 @@ def classify_error_text(text: str) -> tuple[ErrorCategory, str]:
     return "input", "setlist.fm tool reported an error; try different arguments."
 
 
-def map_call_result(result: CallToolResult, project: Any) -> ToolResult:
-    """Turn one completed ``tools/call`` into a ToolResult."""
+def map_call_result(
+    result: CallToolResult,
+    project: Any,
+    on_projected: Callable[[Any], None] | None = None,
+) -> ToolResult:
+    """Turn one completed ``tools/call`` into a ToolResult.
+
+    ``on_projected`` receives the projected data of a success, for session code
+    that computes over it. The model still gets only the wrapped text.
+    """
     text = _text_content(result)
     if result.isError:
         category, message = classify_error_text(text)
@@ -99,6 +108,8 @@ def map_call_result(result: CallToolResult, project: Any) -> ToolResult:
         projected = project(parsed)
     except Exception as exc:  # noqa: BLE001 - shape drift is a server fault
         return fail("fatal", f"setlist-mcp result had an unexpected shape ({type(exc).__name__}).")
+    if on_projected is not None:
+        on_projected(projected)
     return ok(wrap_untrusted(projected))
 
 

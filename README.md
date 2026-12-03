@@ -94,7 +94,7 @@ python -m encore online --apply-retention \
 1. `SessionController` retrieves up to three relevant past sessions on the first
    request and carries bounded conversation between requests.
 2. The cheap router selects one or more domains: listening, catalog, discovery,
-   library, memory, or none.
+   library, memory, live (setlists, when MCP is on), or none.
 3. Python derives all tools in those domains from the single tool catalog.
 4. `AgentLoop` permits one proposed tool call per step, for at most 12 steps.
    It rejects exact repeats, stops after three consecutive malformed decisions
@@ -206,6 +206,29 @@ always declines `delete_playlist`, and declines every unexpected write proposal.
 - Spotify and Apple Music playlists are created only through ListenBrainz export;
   Encore cannot place them into service folders or inspect those libraries.
 
+## Opening Act: a warm-up playlist from setlists
+
+"I'm seeing X Friday" builds a private ListenBrainz playlist from the songs an artist
+has played at recent shows. It is part of `--chat` and turns off with `--no-mcp`.
+
+Expected order, chosen by the model one step at a time: fetch setlists from setlist.fm
+through `setlist-mcp`, `rank_setlist_songs`, `match_setlist_songs`,
+`get_listened_tracks`, `fit_warmup_playlist`, `verify_recordings`, `find_playlists`, and
+`create_playlist`, which asks for approval. The step limit of 12 still applies.
+
+- **Window:** the 10 most recent shows that have songs (1 to 20). A song counts once per
+  show. setlist.fm may leave the tour name empty, so answers should give dates.
+- **Matching:** the artist's MusicBrainz recordings are read once by MBID (up to 10 pages
+  of 100). Equal normalized titles match. Otherwise the only title scoring 0.80 or more
+  is taken as a guess and listed as one. Studio recordings are preferred. Songs with no
+  recording, including unreleased ones, are reported as skipped.
+- **Recent plays:** songs played in the last 14 days (0 to 30) are dropped by MBID, or
+  by artist and title. Incomplete listening history is stated, not hidden.
+- **Length:** a greedy fill in weight order to within 3 minutes of the target (default
+  45), at most 25 tracks.
+- **Data flow:** tools share an in-process, session-only store. Nothing in it is written
+  to memory, and the model sees setlist data only as delimited untrusted text.
+
 ## Repository layout
 
 ```text
@@ -241,6 +264,8 @@ All modules live in `src/encore/`.
 | `semantic_memory.py` | Selected production knowledge retrieval |
 | `semantic_evaluation.py` | Chunking and retrieval comparison experiment |
 | `memory_store.py` / `retention.py` | SQLite state, privacy deletion, TTL/cap retention |
+| `opening_act.py` | Warm-up playlist tools: rank, match, drop recent plays, fit |
+| `mcp_client/` | setlist-mcp connection, allowlist, untrusted wrapping, error mapping |
 | `tracing.py` | Sanitized rubric-facing JSONL traces |
 | `structured_output.py` | Shared strict parser for forced model calls |
 
@@ -248,7 +273,10 @@ All modules live in `src/encore/`.
 
 Traces record model identifiers, tiers, token counts, timing, routing, tool names,
 sanitized arguments, approval outcomes, retries, and final status. They omit raw
-prompts, model responses, tool payloads, user identity, headers, and credentials.
+prompts, tool payloads, user identity, headers, and credentials. Each request's
+final answer (at most 4,000 characters) and, for a warm-up playlist, the computed
+`draft` are recorded, so answers can be checked against what the code did. Both can
+name songs you play. `--forget` does not delete trace files in `data/traces/`.
 
 `--forget` deletes the configured user's hot state, preferences, episodic
 summaries, and archived compressed turns. Semantic documentation is public and
@@ -257,6 +285,11 @@ alter ListenBrainz or Spotify data.
 
 ## Current limitations
 
+- In warm-up playlist runs the final answer can omit skipped songs or guessed titles,
+  or claim more than was saved. The approval preview and the trace show what happened.
+- `add_playlist_items` does not check for tracks already in the playlist.
+- A request may be answered from an earlier session's memory without calling any tool.
+- Title matching was tuned on one artist.
 - Re-exporting a playlist in a later session may create another external-service
   playlist because ListenBrainz does not expose a reliable cross-session export
   idempotency key.

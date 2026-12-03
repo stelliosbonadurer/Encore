@@ -14,7 +14,7 @@ from uuid import UUID
 from encore.api_client import LB_API, MB_API, SLOW_READ_TIMEOUT_S, ApiClient
 from encore.contracts import ToolResult, classify_status, fail, ok
 from encore.playlist_policy import PLAYLIST_PREFIX
-from encore.session_state import SessionEvidence
+from encore.session_state import SessionEvidence, clean_label
 from encore.tool_catalog import READ_TOOL_SPECS
 from encore.titles import normalize_title
 
@@ -75,6 +75,7 @@ class ReadTools:
         evidence: SessionEvidence | None = None,
         *,
         now: Callable[[], float] = time.time,
+        history_sink: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         # The allowlisted client owns all transport and credential behavior.
         self.client = client
@@ -84,6 +85,11 @@ class ReadTools:
         self.evidence = evidence or SessionEvidence()
         # Clock injection keeps time-window tools deterministic in tests.
         self._now = now
+        # Opening Act keeps each full listening window for a later code check.
+        self._history_sink = history_sink
+        # Recordings MusicBrainz confirmed this session. A retried batch asks only
+        # for the rest. This is a read cache; it never makes an MBID writable.
+        self._confirmed_recordings: dict[str, dict[str, Any]] = {}
 
     def get_recent_listens(self, count: int = 25) -> ToolResult:
         """Return compact recent-listen evidence for the configured user."""
@@ -197,20 +203,21 @@ class ReadTools:
             # Continue strictly before the oldest listen on this page.
             max_ts = oldest_seen
         tracks = sorted(rows.values(), key=lambda row: (-row["plays"], row["normalized_title"]))
-        return ok(
-            {
-                "window_days": days,
-                "window_start": window_start,
-                "window_end": now,
-                "coverage_complete": complete,
-                "covered_back_to": max(window_start, oldest_seen) if oldest_seen else now,
-                "artist_filter": artist.strip() or None,
-                "listen_count": listen_count,
-                "track_count": len(tracks),
-                "tracks_truncated": len(tracks) > MAX_TRACK_ROWS,
-                "tracks": tracks[:MAX_TRACK_ROWS],
-            }
-        )
+        summary = {
+            "window_days": days,
+            "window_start": window_start,
+            "window_end": now,
+            "coverage_complete": complete,
+            "covered_back_to": max(window_start, oldest_seen) if oldest_seen else now,
+            "artist_filter": artist.strip() or None,
+            "listen_count": listen_count,
+            "track_count": len(tracks),
+            "tracks_truncated": len(tracks) > MAX_TRACK_ROWS,
+        }
+        if self._history_sink is not None:
+            # Code checks use every row; the model sees at most MAX_TRACK_ROWS.
+            self._history_sink({**summary, "tracks": tracks})
+        return ok({**summary, "tracks": tracks[:MAX_TRACK_ROWS]})
 
     def get_feedback(self, rating: str, count: int = 25) -> ToolResult:
         """Return explicit love/hate signals; ListenBrainz represents them as +/-1."""
@@ -403,10 +410,13 @@ class ReadTools:
 
         # We inspect every syntactically valid ID so the model gets one complete
         # missing-ID report instead of discovering bad inputs one retry at a time.
-        verified = []
         missing = []
+        unavailable = []
         # MusicBrainz has no batch lookup for arbitrary recording UUIDs.
         for mbid in recording_mbids:
+            # An executor retry repeats only what an earlier attempt could not read.
+            if mbid in self._confirmed_recordings:
+                continue
             status, body, _ = self.client.request(
                 "GET", f"{MB_API}/recording/{mbid}", params={"inc": "artist-credits"}
             )
@@ -414,24 +424,39 @@ class ReadTools:
             if status == 404:
                 missing.append(mbid)
                 continue
+            if classify_status(status) == "transient":
+                # Keep going, so one 503 does not waste the rest of the batch.
+                unavailable.append(mbid)
+                continue
             if status != 200:
                 return _api_error("MusicBrainz recording verification", status)
             # Store compact evidence the next reasoning step can show to the user.
-            verified.append(
-                {
-                    "recording_mbid": body.get("id"),
-                    "title": body.get("title"),
-                    "artist": "".join(
-                        credit.get("name", "") + credit.get("joinphrase", "")
-                        for credit in body.get("artist-credit", [])
-                    ),
-                }
-            )
+            self._confirmed_recordings[mbid] = {
+                "recording_mbid": body.get("id"),
+                "title": body.get("title"),
+                "artist": "".join(
+                    credit.get("name", "") + credit.get("joinphrase", "")
+                    for credit in body.get("artist-credit", [])
+                ),
+            }
         if missing:
             return fail("resource", "Recording MBIDs not found: " + ", ".join(missing))
+        if unavailable:
+            return fail(
+                "transient",
+                f"MusicBrainz was unavailable for {len(unavailable)} of "
+                f"{len(recording_mbids)} recordings; none are verified yet.",
+            )
+        verified = [self._confirmed_recordings[mbid] for mbid in recording_mbids]
         # Record only after the complete batch succeeds. A partially verified
         # request must not grant write eligibility to a subset by accident.
-        self.evidence.record_verified(recording_mbids)
+        self.evidence.record_verified(
+            recording_mbids,
+            {
+                mbid: clean_label(f"{entry['title']} by {entry['artist']}")
+                for mbid, entry in zip(recording_mbids, verified)
+            },
+        )
         return ok({"verified_recordings": verified})
 
     def get_fresh_releases(self, days: int = 14) -> ToolResult:

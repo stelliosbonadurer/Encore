@@ -16,7 +16,10 @@ PROJECT_ROOT = PACKAGE_DIR.parents[1]
 # Versioned resources.
 PROMPTS_DIR = PACKAGE_DIR / "prompts"
 KNOWLEDGE_DIR = PACKAGE_DIR / "knowledge_base"
+# Midterm prompt, used with --no-mcp and by the midterm evaluation runner.
 SYSTEM_PROMPT = PROMPTS_DIR / "system_v4.md"
+# Adds the setlist workflow; used when the MCP feature is on.
+LIVE_SYSTEM_PROMPT = PROMPTS_DIR / "system_v5.md"
 
 # Versioned evaluation inputs (datasets and fault-injection fixtures).
 EVALUATION_DIR = PROJECT_ROOT / "evaluation"

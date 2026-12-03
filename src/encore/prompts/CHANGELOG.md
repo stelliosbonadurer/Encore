@@ -1,5 +1,12 @@
 # System prompt changelog
 
+## v5
+
+- Added the setlist warm-up workflow, with counting and drafts owned by tools.
+- Added no-export-unless-asked for setlist playlists.
+- Shortened several v4 rules without changing their meaning, to stay under 700 words.
+- Used only when the MCP feature is on. `--no-mcp` and the midterm evaluation use v4.
+
 ## v4
 
 - Added measured no-repeat and early-finalization rules for successful reads.

@@ -192,6 +192,37 @@ def test_existing_results_are_not_overwritten(monkeypatch, tmp_path):
     assert results.read_text() == "kept"
 
 
+def test_only_this_configurations_spoiled_first_runs_are_rerun(tmp_path):
+    path = tmp_path / "review.jsonl"
+    rows = [
+        ("G01", 1, "full", ["x"]), ("G02", 1, "full", []), ("G03", 2, "full", ["x"]),
+        ("G03", 1, "minus_validator", ["x"]),
+    ]
+    path.write_text(
+        "\n".join(
+            json.dumps({"request_id": i, "run": n, "config": c, "service_failures": f})
+            for i, n, c, f in rows
+        )
+    )
+    assert runner._spoiled_ids(path, "full") == ["G01"]
+    assert runner._spoiled_ids(path, "minus_reflexion") == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--dataset", "feature", "--rerun-service-failures"],
+        ["--rerun-service-failures", "--resume"],
+        ["--dataset", "feature", "--rerun-service-failures", "--resume", "--ids", "G01"],
+    ],
+)
+def test_reruns_need_resume_and_choose_their_own_requests(monkeypatch, tmp_path, argv):
+    monkeypatch.setattr(runner, "RUNS_DIR", tmp_path)
+    monkeypatch.setattr("sys.argv", ["runner", "--output-name", "x", *argv])
+    with pytest.raises(SystemExit, match="rerun-service-failures"):
+        runner.main()
+
+
 # --- MusicBrainz cache --------------------------------------------------------------
 
 

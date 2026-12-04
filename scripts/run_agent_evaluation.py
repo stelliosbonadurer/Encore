@@ -704,6 +704,18 @@ def _service_failures(result: AgentResult) -> list[str]:
     ]
 
 
+def _spoiled_ids(review_path: Path, config: str) -> list[str]:
+    """Return requests whose first run in this configuration met a service failure."""
+    records = [
+        json.loads(line) for line in review_path.read_text(encoding="utf-8").splitlines()
+    ]
+    return [
+        record["request_id"]
+        for record in records
+        if record["config"] == config and record["run"] == 1 and record["service_failures"]
+    ]
+
+
 def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -831,6 +843,14 @@ def parse_args() -> argparse.Namespace:
         help="With one --disable: run that pattern's subset of the feature set.",
     )
     parser.add_argument(
+        "--rerun-service-failures",
+        action="store_true",
+        help=(
+            "With --resume: run once more, as run 2, the trials of this configuration "
+            "that an outside service failed. Both rows are kept."
+        ),
+    )
+    parser.add_argument(
         "--no-mcp",
         action="store_true",
         help="The midterm configuration: no setlist server and none of the patterns.",
@@ -914,7 +934,8 @@ def main() -> int:
         )
     review_path = output_root / "review.jsonl"
     # One manifest per configuration, since several share an output folder.
-    manifest_path = output_root / f"manifest_{args.dataset}_{config}.json"
+    suffix = "_rerun" if args.rerun_service_failures else ""
+    manifest_path = output_root / f"manifest_{args.dataset}_{config}{suffix}.json"
     trace_root = output_root / "traces"
     memory_root_base = output_root / "memory"
     output_root.mkdir(parents=True, exist_ok=True)
@@ -933,6 +954,13 @@ def main() -> int:
         completed = {
             (row["request_id"], int(row["run"]), row["config"]) for row in existing_rows
         }
+
+    if args.rerun_service_failures:
+        if not args.resume or not feature or args.ids:
+            raise SystemExit("--rerun-service-failures needs --resume and the feature set")
+        selected_ids = _spoiled_ids(review_path, config)
+        if not selected_ids:
+            raise SystemExit(f"no trial of {config} met a service failure")
 
     started_at = datetime.now(timezone.utc).isoformat()
     base_settings = Settings.from_environment()
@@ -985,7 +1013,7 @@ def main() -> int:
 
     trials: list[tuple[dict[str, Any], int]] = []
     for request_id in selected_ids:
-        trials.append((by_id[request_id], 1))
+        trials.append((by_id[request_id], 2 if args.rerun_service_failures else 1))
     if not base_only:
         for request_id in DEFAULT_VARIANCE_IDS:
             if request_id in selected_ids:

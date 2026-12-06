@@ -1,0 +1,92 @@
+{
+  "evaluation_started_at": "2026-12-04T05:08:04.917091+00:00",
+  "evaluation_mode": "online",
+  "config": "full",
+  "write_policy": "disabled by RuntimePolicy; no music-account writes authorized",
+  "dataset": {
+    "path": "evaluation/agent_requests.json",
+    "version": 1,
+    "frozen_at": "2026-11-02",
+    "sha256": "3257e693bff6eaca8eaccf77f263a322da1172d06f1a545f9bb3b4b3487b6b3c"
+  },
+  "trials": {
+    "base_requests": 30,
+    "selected_request_ids": [
+      "H01",
+      "H02",
+      "H03",
+      "H04",
+      "H05",
+      "H06",
+      "H07",
+      "H08",
+      "H09",
+      "H10",
+      "B01",
+      "B02",
+      "B03",
+      "B04",
+      "B05",
+      "B06",
+      "B07",
+      "B08",
+      "B09",
+      "B10",
+      "F01",
+      "F02",
+      "F03",
+      "F04",
+      "F05",
+      "F06",
+      "F07",
+      "F08",
+      "F09",
+      "F10"
+    ],
+    "variance_request_ids": [],
+    "runs_for_variance_requests": 1,
+    "expected_rows": 30
+  },
+  "models": {
+    "configured": {
+      "cheap": "openai/gpt-4.1-mini",
+      "expensive": "openai/gpt-4.1-mini"
+    },
+    "evaluated": {
+      "cheap": "openai/gpt-4.1-mini",
+      "expensive": "openai/gpt-4.1"
+    },
+    "ollama_metadata": null
+  },
+  "embedding_model": "chroma-default/all-MiniLM-L6-v2@sha256:913d7300ceae3b2dbc2c50d1de4baacab4be7b9380491c27fab7418616a16ec3",
+  "procedural_prompt": {
+    "version": "system_v5",
+    "sha256": "26001077c6df0dfdf0b03230dbcf193ed8b3473749b09646b7066c4f847a08d9"
+  },
+  "runtime": {
+    "python": "3.14.6",
+    "platform": "macOS-15.7.3-arm64-arm-64bit-Mach-O",
+    "packages": {
+      "chromadb": "1.5.9",
+      "jsonschema": "4.26.0",
+      "numpy": "2.5.5",
+      "onnxruntime": "1.32.0",
+      "mcp": "1.29.1",
+      "pydantic": "2.14.4",
+      "pytest": "9.2.0",
+      "python-dotenv": "1.2.4",
+      "requests": "2.34.2",
+      "tokenizers": "0.23.3"
+    }
+  },
+  "source": {
+    "git_revision": "c20a9074e74427c8bea870891522ac027296fd9f",
+    "code_sha256": "f1df2f9f69e0bfa0caff2c20f801783062a5a946240d9d1c0568e6cb28a3520c",
+    "note": "git_revision is null when the submitted directory has no Git metadata"
+  },
+  "scoring": {
+    "correct_column": "expected status plus required/one-of/forbidden tool constraints",
+    "answer_review": "full answer and predefined prose outcome are retained in review.jsonl for human audit",
+    "cost": "provider-reported OpenRouter usage cost"
+  }
+}

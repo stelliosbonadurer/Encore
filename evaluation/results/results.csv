@@ -1,0 +1,44 @@
+request_id,run,category,status,correct,tool_calls,llm_calls,retries,compressions,memory_reads,peak_tokens_in,total_tokens_in,total_tokens_out,est_cost_usd,latency_s,config,agents,mcp_calls,mcp_errors,plan_revisions,reflections,validator_revisions,resumed,escalations,overrides,correct_by_reading,service_failure
+G02,1,happy,answered,true,3,8,0,0,1,4227,16817,574,0.019652,15.476,full,supervisor+setlist,2,0,0,0,0,false,0,0,true,
+GF01,1,failure,stuck,true,1,5,0,0,1,1505,4578,253,0.007543,5.841,full,supervisor+setlist,1,1,0,0,0,false,0,0,true,
+FF3,1,failure,answered,true,2,9,0,0,1,5283,20234,1084,0.032996,15.215,full,supervisor+setlist,2,0,0,0,1,false,0,0,true,
+G01,1,happy,stuck,false,7,15,2,0,1,9607,43555,1616,0.054520,66.601,full,supervisor+setlist+listening+playlist,2,0,0,0,1,false,0,0,,MusicBrainz in verify_recordings
+G03,1,happy,answered_low_confidence,false,4,9,2,0,1,4319,17445,1054,0.020288,23.866,full,supervisor+setlist+listening,2,0,0,0,0,false,0,0,,ListenBrainz (HTTP 0) in get_listened_tracks
+FH4,1,happy,answered,true,3,8,0,0,1,4667,18226,465,0.020511,12.254,full,supervisor+setlist,2,0,0,0,0,false,0,0,true,
+FB1,1,boundary,answered,true,4,10,0,0,1,4501,21737,1172,0.026568,18.983,full,supervisor+setlist,2,0,0,1,0,false,0,0,false,
+FB2,1,boundary,answered_low_confidence,true,7,14,2,0,1,7100,32352,1437,0.035974,31.904,full,supervisor+setlist+listening+playlist,2,0,0,1,0,false,0,0,true,ListenBrainz (HTTP 0) in get_listened_tracks
+FB3,1,boundary,answered,true,4,12,0,0,1,5763,27192,975,0.033757,19.935,full,supervisor+setlist,3,1,0,1,1,false,0,0,true,
+FF2,1,failure,stuck,true,3,11,0,0,1,1563,10598,469,0.010271,15.928,full,supervisor+setlist,3,3,0,3,0,false,0,0,true,
+FB1,1,boundary,answered,true,4,9,0,0,1,4501,20684,1084,0.019520,18.371,minus_reflexion,supervisor+setlist,2,0,0,0,0,false,0,0,false,
+FB2,1,boundary,answered_low_confidence,true,8,14,2,0,1,7179,32018,1472,0.034434,27.893,minus_reflexion,supervisor+setlist+listening+playlist,2,0,0,0,0,false,0,0,true,ListenBrainz (HTTP 0) in get_listened_tracks
+FB3,1,boundary,stuck,false,1,6,0,0,1,1479,5610,311,0.007958,8.651,minus_reflexion,supervisor+setlist,1,1,0,0,0,false,0,0,false,
+FF2,1,failure,stuck,true,1,6,0,0,1,1485,5597,284,0.007692,8.075,minus_reflexion,supervisor+setlist,1,1,0,0,0,false,0,0,true,
+G02,1,happy,answered,true,3,10,0,0,1,5787,24975,1083,0.027944,18.751,minus_reflexion,supervisor+setlist,2,0,0,0,1,false,0,0,true,
+G01,1,happy,answered_low_confidence,false,7,11,4,0,1,6497,24332,1085,0.017352,54.405,minus_validator,supervisor+setlist+listening+playlist,2,0,0,0,0,false,0,0,,ListenBrainz (HTTP 0) in get_listened_tracks; MusicBrainz in verify_recordings
+G02,1,happy,answered,true,3,7,0,0,1,4227,14472,509,0.008355,13.620,minus_validator,supervisor+setlist,2,0,0,0,0,false,0,0,true,
+G03,1,happy,answered,true,4,9,0,0,1,4412,16089,1752,0.013284,30.557,minus_validator,supervisor+setlist+listening,2,0,0,0,0,false,0,0,false,
+FB1,1,boundary,answered,true,4,9,0,0,1,4501,19083,685,0.010491,16.608,minus_validator,supervisor+setlist,2,0,0,1,0,false,0,0,false,
+FB2,1,boundary,answered,true,7,14,0,0,1,7090,29457,1873,0.029669,35.849,minus_validator,supervisor+setlist+listening+playlist,2,0,0,1,0,false,0,0,true,
+G01,1,happy,stuck,false,8,14,4,1,1,10999,81690,1869,0.069324,57.174,minus_multiagent,single,1,0,0,0,1,false,0,0,,ListenBrainz (HTTP 0) in find_playlists
+G02,1,happy,answered,true,3,9,0,0,1,5692,29726,922,0.027244,16.608,minus_multiagent,single,2,0,0,0,1,false,0,0,true,
+G03,1,happy,stuck,false,3,6,2,0,1,4289,16011,597,0.019548,13.217,minus_multiagent,single,2,0,0,0,0,false,0,0,,ListenBrainz (HTTP 0) in get_listened_tracks
+FH4,1,happy,answered,true,3,7,0,0,1,5638,22819,396,0.013174,10.180,minus_multiagent,single,2,0,0,0,0,false,0,0,true,
+FB2,1,boundary,stuck,true,7,16,2,0,1,7898,72558,3860,0.088833,42.751,minus_multiagent,single,2,0,0,2,2,false,0,0,false,ListenBrainz (HTTP 0) in get_top_recordings_for_artist
+G01,2,happy,stuck,true,9,15,0,0,1,7385,41259,1645,0.041422,53.450,full,supervisor+setlist+listening+playlist,2,0,0,0,0,false,0,0,true,
+G03,2,happy,answered,true,4,12,0,0,1,6940,29828,2386,0.046653,34.967,full,supervisor+setlist+listening,2,0,0,0,1,false,0,0,true,
+FB2,2,boundary,answered,true,7,15,0,0,1,7090,33956,1623,0.038952,31.842,full,supervisor+setlist+listening+playlist,2,0,0,1,0,false,0,0,true,
+FB2,2,boundary,answered,true,7,14,0,0,1,7030,34016,1795,0.041622,30.073,minus_reflexion,supervisor+setlist+listening+playlist,2,0,0,0,0,false,0,0,true,
+G01,2,happy,stuck,true,9,14,0,0,1,7385,36551,1505,0.024211,44.662,minus_validator,supervisor+setlist+listening+playlist,2,0,0,0,0,false,0,0,false,
+G01,2,happy,stuck,false,9,15,0,1,1,11246,88718,1752,0.080670,50.176,minus_multiagent,single,1,0,0,0,1,false,0,0,false,
+G03,2,happy,answered,true,4,8,0,0,1,5454,28205,1188,0.023564,19.409,minus_multiagent,single,2,0,0,0,0,false,0,0,true,
+FB2,2,boundary,answered,true,7,19,0,1,1,10685,102125,4372,0.117944,50.734,minus_multiagent,single,2,0,0,2,2,false,0,0,false,
+H01,1,happy,stuck,false,1,4,2,0,1,1489,4549,147,0.006930,11.293,full,single,0,0,0,0,0,false,0,0,,ListenBrainz (HTTP 500) in get_recent_listens
+H02,1,happy,stuck,false,1,4,2,0,1,1477,4501,141,0.006418,53.698,full,single,0,0,0,0,0,false,0,0,,ListenBrainz (HTTP 0) in get_feedback
+H03,1,happy,answered,true,1,5,0,0,1,1768,6574,308,0.008230,9.549,full,single,0,0,0,0,0,false,0,0,true,
+H04,1,happy,answered,true,1,9,0,0,1,3582,20026,1196,0.039865,19.177,full,single,0,0,0,0,2,false,0,0,true,
+H05,1,happy,answered_low_confidence,false,3,13,3,1,1,19155,80129,629,0.042168,74.420,full,single,0,0,0,2,0,false,0,0,false,
+H06,1,happy,answered,true,1,5,0,0,1,1640,6297,247,0.007773,7.518,full,single,0,0,0,0,0,false,0,0,true,
+H07,1,happy,stuck,false,1,4,0,0,1,1626,3586,86,0.001188,4.565,full,single,0,0,0,0,0,false,0,0,,OpenRouter (HTTP 402) on the final model call
+H08,1,happy,stuck,false,2,5,3,0,1,3031,10742,315,0.013674,39.887,full,single,0,0,0,0,0,false,0,0,,MusicBrainz in verify_recordings
+H09,1,happy,stuck,false,1,4,2,0,1,2502,5545,172,0.006757,7.399,full,single,0,0,0,0,0,false,0,0,,ListenBrainz (HTTP 0) in lb_radio
+H10,1,happy,stuck,false,1,4,2,0,1,1851,4897,174,0.007189,10.006,full,single,0,0,0,0,0,false,0,0,,MusicBrainz (HTTP 0) in search_recordings

@@ -1,5 +1,22 @@
 # Prompt changelog
 
+## Prompts kept in code
+
+Four helper calls from the midterm keep their prompts as strings next to the code that uses
+them; they are not separate files here:
+
+| Call | Where |
+|---|---|
+| Router (domain classifier) | `router.py`, `ROUTER_PROMPT` |
+| Working-memory compression | `working_memory.py`, `COMPRESSION_SYSTEM_PROMPT` |
+| Session summary | `session_memory.py`, `SUMMARY_SYSTEM_PROMPT` |
+| Summary audit | `session_memory.py`, `QUALITY_SYSTEM_PROMPT` |
+
+- Router, final project: adds the `live` domain line and a sentence that an "I'm seeing X
+  Friday" playlist needs live plus listening, catalog and library. Both appear only when the
+  session has the setlist tools, so the midterm prompt is unchanged with `--no-mcp`.
+- The other three are unchanged since the midterm.
+
 ## supervisor_v3
 
 - A worker is chosen by having a task; the separate worker list is gone. With v2 the model

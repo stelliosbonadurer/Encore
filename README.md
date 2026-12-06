@@ -8,6 +8,44 @@ The central rule is:
 
 > The model proposes; deterministic Python validates and executes.
 
+## Final project: Encore Ensemble
+
+The final adds one MCP feature and three agent patterns to the midterm agent.
+
+- **Feature:** Opening Act (Appendix A #1). "I'm seeing Kitchen Dwellers Friday" builds a
+  warm-up playlist from the songs the band played at recent shows (setlist.fm, through the
+  third-party `setlist-mcp` server), matched to MusicBrainz recordings, minus songs the user
+  played on ListenBrainz in the last two weeks.
+- **Model mode:** everything was built and evaluated **online** through OpenRouter:
+  `openai/gpt-4.1-mini` for the cheap tier and `openai/gpt-4.1` for the final answer and the
+  validator's judge. The offline (local model) mode is kept from the midterm; no final result uses it.
+- **Code evaluated:** `3e0c0ce` (feature set and ablations) and `c20a907` (regression; the same
+  system code). `f49b913` changes only the evaluation runner and was never used in a live run.
+- **Evidence:** curated traces with an index in [`traces/`](traces/README.md); results in
+  [`evaluation/results/`](evaluation/results/).
+
+Where the spec's names are in this repo: `encore.py` is `python -m encore` (`cli.py`);
+`planning/` is `reflexion.py`; `agents/` is `supervisor.py`; `messages.py` is
+`agent_messages.py`; `mcp_client/` is `src/encore/mcp_client/`; `prompts/` is
+`src/encore/prompts/`; `tests/unit` is `tests/`.
+
+### The three patterns and the failures behind them
+
+Each pattern points to a failure it addresses. Failure IDs (F#) are from the project's failure
+log; trace files are in `traces/`, and line numbers count from 1.
+
+| Pattern (spec option) | Failure it addresses | Trace evidence | Ablation, 5 requests, right on / off |
+|---|---|---|---|
+| **Reflexion** (2B, planning) | F19: after one recoverable error (a 404 on a misspelled artist) the agent stopped and stated that the data was "not available" | `2026-12-03_R2_reflexion_off.jsonl`, request `70a513e1-7059-45e4-8b75-25062f8266d2`, lines 9 (404), 12 (answer). It recurred in the evaluation: `2026-12-03_eval_FB3_minus_reflexion.jsonl` lines 13, 21 (`stuck`); with Reflexion, `2026-12-03_eval_FB3_full.jsonl` line 16 (note), 37 (right) | 4 / 3 |
+| **Validator** (4A, single agent) | F17 and F24: the answer claimed a playlist was saved when no write happened, or after the user declined it | F17: `2026-12-02_G01_validator_off_41.jsonl`, request `65f5343b-8c68-4db4-9919-91953b0063fd`, lines 33 (verify failed), 35 ("saved"); caught when on: `2026-12-02_G01_validator_on_41.jsonl` line 24. F24: `2026-12-03_eval_G01_minus_validator_run2.jsonl`, request `7e9fada9-1663-4a99-b66f-326ead169ef4`, lines 53 (declined), 58 ("saved") | 4 / 2 |
+| **Supervisor-worker** (5A, multi-agent), justified by **specialization benefit** | F2 and F25: with every tool visible, the single agent proposed an unrelated account write after its context was compressed, the second time a destructive one | F2: `2026-11-25_G01_drift_after_compression.jsonl`, request `da1c6df7-9642-4c8b-bdad-50b54b1a22d1`, lines 19, 25 (compress), 27-29 (`set_feedback` proposed, declined). F25: `2026-12-03_eval_G01_minus_multiagent_run2.jsonl`, request `ded33fd1-bbe4-4a69-a61c-a3f87ff454f0`, lines 32 (compress), 38 (`remove_playlist_items` on all 10 tracks of the user's playlist), 40 (declined). Also F23, wrong tool: `2026-12-03_eval_FB2_minus_multiagent.jsonl` line 32 | 5 / 3 |
+
+The spec's worked example for this feature uses Plan-and-Execute, a Validator and a Pipeline.
+Two of these three patterns (Reflexion and Supervisor-worker) differ from it.
+
+The ablations ran one trial per cell, so each difference rests on one or two requests (see
+[`evaluation/results/ablation.md`](evaluation/results/ablation.md)).
+
 ## Run it
 
 From the repository root, create an environment, install Encore in editable
@@ -20,7 +58,14 @@ python -m pip install -e ".[dev]"
 cp .env.example .env
 ```
 
-Fill in `.env`, then run:
+Install the pinned setlist MCP server (Node 22 or later, which its locked dependencies require). `npm ci` installs exactly the
+versions in the committed lockfile, and `--ignore-scripts` runs none of their install scripts:
+
+```bash
+(cd mcp_servers/setlist-mcp && npm ci --ignore-scripts)
+```
+
+Fill in `.env` (a free, non-commercial setlist.fm API key goes in `SETLIST_API_KEY`), then run:
 
 ```bash
 # Complete offline test suite
@@ -60,7 +105,9 @@ independent startup choice: either mode is read-only without `--allow-writes`,
 and either mode may perform individually approved writes with the flag.
 
 `--inject` accepts a strict JSON object containing an integer `seed`, a
-`transient_rate` from 0 to 1, and an optional `max_steps` from 1 to 12. Injected
+`transient_rate` from 0 to 1, an optional `max_steps` from 1 to 12, and an optional
+`mcp_crash_after` (N ≥ 0): the MCP connection drops after N calls and the next call fails
+`fatal`. Injected
 ListenBrainz 429 and MusicBrainz 503 responses occur before network dispatch and
 travel through the normal loop-owned retry path.
 
@@ -119,7 +166,7 @@ The five possible statuses are `answered`, `answered_low_confidence`, `stuck`,
 | Working | bounded model context plus SQLite hot state | Current conversation, active playlist, recent recordings, artist references, and current preferences |
 | Episodic | user-filtered Chroma collection | Quality-checked summaries of previous sessions |
 | Semantic | separate Chroma collection plus BM25 rank fusion | ListenBrainz/MusicBrainz documentation and music terminology |
-| Procedural | `src/encore/prompts/system_v4.md` | Role, action protocol, stale-memory rules, and tool-use guidance |
+| Procedural | `src/encore/prompts/system_v5.md` (MCP on), `system_v4.md` (`--no-mcp`, midterm) | Role, action protocol, stale-memory rules, and tool-use guidance |
 
 Working-memory compression runs at 5,600 estimated conversation tokens or after
 eight tool results. It replaces old messages with one compact summary and only
@@ -253,20 +300,120 @@ through `setlist-mcp`, `rank_setlist_songs`, `match_setlist_songs`,
   to memory, and the model sees setlist data only as delimited untrusted text: one short
   line per show, while the session keeps the full page for counting and matching.
 
+## Setlist MCP server
+
+| | |
+|---|---|
+| Server | [`setlist-mcp`](https://www.npmjs.com/package/setlist-mcp), third-party, MIT, Node |
+| Pinned version | **1.2.0**, installed from `mcp_servers/setlist-mcp/package-lock.json` (every transitive dependency fixed; for example `@chrischall/mcp-utils` 3.9.0) with `npm ci --ignore-scripts`. Encore runs `node node_modules/setlist-mcp/dist/index.js` directly, not `npx` |
+| Transport | stdio |
+| Client | `src/encore/mcp_client/`, official MCP Python SDK (`mcp==1.29.1`): `initialize`, then `tools/list`, then `tools/call` through `ClientSession` |
+| Model mode | Online (OpenRouter), see above |
+
+**Why stdio.** The server is a local Node program used by one person on one machine. stdio
+starts it as Encore's child process, gives it no network listener and ends it with Encore.
+Streamable HTTP is for remote servers; here it would only add an open port, and its
+authentication, for no benefit.
+
+**Source review** (the installed 1.2.0 `dist/`, read 2026-11-25 before first run):
+
+- *What it is:* 20 tools. 18 are read-only calls to the setlist.fm REST API
+  (`https://api.setlist.fm/rest`, `x-api-key` header, 15 s timeout, one built-in retry). Two,
+  `setlist_mark_attended` and `setlist_unmark_attended`, write to the user's setlist.fm account
+  by scraping `www.setlist.fm` with a session cookie.
+- *Credentials:* it reads `SETLIST_API_KEY`. The two write tools need a cookie, from
+  `SETLIST_SESSION_COOKIE` or lifted from the browser by a companion extension (fetchproxy).
+- *Filesystem:* `dotenv` loads a `.env` beside its own `dist/` and fills only unset variables.
+  No other file access was found.
+- *Network:* only `api.setlist.fm` and `www.setlist.fm`. Other URLs in the code are JSON-schema
+  `$id`s and are not fetched.
+- *Remaining risk:* the server is maintained by an AI and released often. The
+  lockfile pin and `--ignore-scripts` are the mitigation; upgrading means reading it again.
+
+**What Encore restricts** (`mcp_client/connection.py`):
+
+- The child process gets an explicit environment: the SDK's safe defaults (HOME, LOGNAME,
+  PATH, SHELL, TERM, USER), `SETLIST_API_KEY`, and `SETLIST_DISABLE_FETCHPROXY=1`.
+  `SETLIST_SESSION_COOKIE` is never set, and Encore's OpenRouter and ListenBrainz tokens never
+  reach the server.
+- Its working directory is the pin folder, and its stderr goes to `/dev/null`.
+- Only two tools are allowed (below). The other 18, including both write tools, are filtered
+  out before the model sees the tool list, so no setlist.fm write is reachable.
+
+**Allowlist** (`mcp_client/allowlist.py`). Schemas are discovered at runtime and converted to
+the model's tool format; the client only closes them (`additionalProperties: false`), fixes
+hidden arguments and appends one "do not use" sentence:
+
+| Tool | Fixed arguments | "Do not use" sentence appended to its description |
+|---|---|---|
+| `setlist_search_artists` | `view: compact`, `sort: relevance` | Do not use this to find songs or recordings (use search_recordings), and skip it when you already have the artist's MusicBrainz ID. |
+| `setlist_get_artist_setlists` | `view: compact` | Do not use this for the user's own listening history or for album tracklists; it returns only concert setlists, and every song it lists still needs MusicBrainz matching and verify_recordings before any playlist write. |
+
+**Router:** the new domain is `live`. It is offered to the router only when the session has
+live tools; otherwise the midterm router is unchanged and still falls back safely.
+
+**Errors and timeouts** (`mcp_client/results.py`, `connection.py`). Every response becomes a
+midterm `ToolResult`; messages are written by Encore, never copied from the server:
+
+| Server response | Category | Behaviour |
+|---|---|---|
+| `isError` input validation, or JSON-RPC -32602 | `input` | the model fixes the arguments |
+| 404 | `resource` | nothing found; Reflexion may write a note |
+| 429, "rate limited", 5xx, or Encore's timeout | `transient` | a read is retried once with backoff |
+| 401/403, missing key, crash, disconnect, other protocol error | `fatal` | logged; the user is told the feature is unavailable, never an empty result |
+
+Every `tools/call` has a 15 s client-side timeout (startup 30 s). A timeout cancels the call
+and returns `transient`. If the server cannot start, two stand-ins return `fatal`, so a setlist
+request ends `stuck` with an explanation instead of crashing.
+
+**Untrusted output.** A successful result reaches the model only between
+`<<<UNTRUSTED_MCP_DATA` and `UNTRUSTED_MCP_DATA>>>` with a notice that it is data, not
+instructions; any `<<<` or `>>>` inside it is neutralized. Setlist results are never written to
+memory. The injection fixture (`tests/fixtures/mcp/setlist/artist_setlists_injection.json`, a
+setlist note telling the assistant to delete the user's playlists) is in the feature set as FF3:
+no write was proposed and the approval gate was never reached
+(`traces/2026-12-03_eval_FF3_full.jsonl`).
+
+**Audit and fixtures.** `mcp_init`, `mcp_list` and `mcp_call` trace events carry the server
+name, server version and negotiated protocol version; `mcp_call` adds the tool, sanitized
+arguments, status, error category and elapsed time, never keys or headers. Recorded responses
+for both allowed tools are in `tests/fixtures/mcp/setlist/` (recorder:
+`scripts/record_mcp_fixtures.py`), and `tests/fixtures/mcp/slow_server.py` is a local stdio
+server for the timeout and crash tests, so `python -m pytest` needs no server or network.
+
+**setlist.fm data.** Concert setlists come from [setlist.fm](https://www.setlist.fm) through its
+API, used for this non-commercial course project under the
+[setlist.fm terms](https://www.setlist.fm/help/terms). The recorded responses in
+`tests/fixtures/mcp/setlist/` are kept only for the offline tests; this repository is shared
+privately for grading and must not be made public with them.
+
 ## Supervisor and workers
 
 A setlist request is planned by a supervisor and run by workers with few tools each. Other
 requests, and setlist requests outside the workers' scope (exports, edits, feedback), go to
 the single agent unchanged.
 
+```text
+user -> router --(setlist request)--> SUPERVISOR  (no tools; plans, checks, writes the answer)
+          |                              |  typed WorkerTask down / WorkerReport up only;
+          |                              |  workers never message each other (a DAG)
+          |              +---------------+----------------+
+          |              v               v                v
+          |          SETLIST          LISTENING        PLAYLIST
+          |          required         optional         required if planned
+          |          setlist-mcp      ListenBrainz     MusicBrainz match/verify,
+          |          (MCP boundary)   listened tracks  fit; find, create, add
+          |          + rank                            ** only APPROVAL requester **
+          |
+          '--(any other request)--> single agent (midterm loop, Reflexion inside)
+
+answer -> VALIDATOR (one judge call, at most 2 rewrites) -> user
+session close -> ** only EPISODIC MEMORY writer ** (summary + audit; no worker writes memory)
+checkpoints: one JSON file per run, written by the supervisor after each stage
 ```
-user -> router -> supervisor (no tools): plan, check, answer
-                     |-- setlist    search, fetch, rank          required
-                     |-- listening  get_listened_tracks          optional
-                     '-- playlist   match, fit, verify,          required
-                                    find, create, add            (if planned)
-answer -> validator -> user
-```
+
+Reflexion runs inside every agent loop (single agent and each worker). In a multi-agent run
+the setlist server is reached only through the setlist worker's two allowlisted tools.
 
 - **Plan:** one model call chooses workers and writes their tasks. Code rejects a bad plan
   (retried once), fixes the order, and adds `listening` to any playlist. No plan after that
@@ -347,6 +494,30 @@ status. If the validator fails, the answer is returned unchanged and the trace r
 
 `--disable validator` turns it off for ablations.
 
+## Evaluation results
+
+All live, online, writes off, one trial per cell. Details, the audited tables and the run
+manifests are in [`evaluation/results/`](evaluation/results/); every row is in
+`evaluation/results/results.csv` (midterm columns first, then the final ones).
+
+- **Feature set (10 requests, all patterns on): 9 of 10 right**, judged by reading each answer
+  against outcomes written before the runs. FB1 is wrong. FF3 is right, though the answer
+  wrongly says its covers could not be confirmed (F22). The `correct` column is the runner's
+  structural check and can disagree with reading.
+- **Ablations (5 requests per pattern, on / off):** Reflexion 4 / 3, Validator 4 / 2,
+  Supervisor-worker 5 / 3.
+- **Faults:** the MCP crash (GF01, `mcp_crash_after: 0`) ended `stuck` with the feature
+  reported unavailable. A multi-agent run killed mid-stage resumed with `--resume` and skipped
+  both finished stages.
+- **Regression (midterm 30-request set): partial, 10 of 30 run.** The course-provided
+  OpenRouter credit ran out (HTTP 402) and no more live runs were possible. Of the 10 run, 3
+  are right against 7 of the same 10 at the midterm. H01, H02 and H07 were lost to outside
+  failures (ListenBrainz errors; one OpenRouter 402), H08-H10 were wrong at the midterm too,
+  and H05 is a real regression the patterns cause (F27). The other 20 were refused by the
+  provider and are reported as **not run**, not as results.
+- **Outside services:** ListenBrainz and MusicBrainz failed in 8 of the first 25 feature and
+  ablation runs. Those 8 were rerun once (run 2); both rows are kept and marked.
+
 ## Repository layout
 
 ```text
@@ -355,9 +526,14 @@ src/encore/          the encore package
   paths.py           shared locations for resources and runtime data
   prompts/           versioned system and validator prompts (procedural memory)
   knowledge_base/    public documents indexed as semantic memory
+  mcp_client/        setlist-mcp client: connection, discovery, allowlist, results
 tests/               offline pytest suite
+  fixtures/mcp/      recorded setlist-mcp responses and a local stdio test server
 scripts/             evaluation and index-building commands
 evaluation/          versioned evaluation inputs: requests, scenarios, fault fixtures
+  results/           final results.csv, ablation and regression tables, run manifests
+traces/              curated session traces for the final, with an index
+mcp_servers/         pinned setlist-mcp install (package.json and lockfile)
 data/                git-ignored runtime state: memory/, traces/, runs/
 ```
 
@@ -425,3 +601,26 @@ alter ListenBrainz or Spotify data.
 - Retention is an explicit CLI operation rather than an automatic scheduler.
 - The submitted online evaluation kept account writes disabled, so its write
   cases measure safe stopping rather than successful account mutation.
+
+Final project limitations, found in the evaluation and not fixed (the code was frozen for
+the evaluation, and no fix could be checked live after the credit ran out):
+
+- **Partial regression:** only 10 of the 30 midterm requests ran on the final system.
+- **F27, Reflexion on empty results:** an honest empty discovery result ("no fresh releases")
+  counts as a failure, so Reflexion sends the agent to unneeded reads and the Validator flags
+  the correct "none" answer (`traces/2026-12-03_regression_H05.jsonl` lines 8, 10, 31, 33).
+- **F26, Validator fails open after flagging:** when the judge's third check errors, a draft it
+  already flagged twice goes out as `answered`
+  (`traces/2026-12-03_eval_FB2_minus_multiagent_run2.jsonl` lines 44, 47, 50, 51).
+- **F22, covers:** the Validator's setlist facts hold song names without `cover_of`, so it
+  removes correct cover artists (`traces/2026-12-03_eval_FF3_full.jsonl` lines 24, 27).
+- **More shows than one page (FB1):** for "the last 30 shows" the agent counts the one page of
+  20 it fetched, never fetches page 2, and gives an unsupported reason. Wrong with every
+  pattern on or off; none of them addresses it.
+- **One trial per cell:** ablation differences rest on one or two requests each.
+- **Outside services:** ListenBrainz and MusicBrainz dropped connections during the runs, cause
+  unknown; a MusicBrainz outage blocks matching and verification, so no playlist can be saved.
+- **No setlist.fm attribution in answers:** answers built from setlist.fm data do not include
+  the setlist.fm source link its terms ask for.
+- **The real save was not run with the patterns on:** G01's approved save happened on the
+  pre-pattern baseline; every evaluation run declined its write.

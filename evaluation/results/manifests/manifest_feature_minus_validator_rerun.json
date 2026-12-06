@@ -1,0 +1,63 @@
+{
+  "evaluation_started_at": "2026-12-04T01:25:45.288469+00:00",
+  "evaluation_mode": "online",
+  "config": "minus_validator",
+  "write_policy": "disabled by RuntimePolicy; no music-account writes authorized",
+  "dataset": {
+    "path": "evaluation/feature_requests.json",
+    "version": 1,
+    "frozen_at": "2026-12-03",
+    "sha256": "a4f71886865acd1b6073ba3ba39a7e15f1e5344e0e27f08cfb21e8b847c00428"
+  },
+  "trials": {
+    "base_requests": 1,
+    "selected_request_ids": [
+      "G01"
+    ],
+    "variance_request_ids": [],
+    "runs_for_variance_requests": 1,
+    "expected_rows": 1
+  },
+  "models": {
+    "configured": {
+      "cheap": "openai/gpt-4.1-mini",
+      "expensive": "openai/gpt-4.1-mini"
+    },
+    "evaluated": {
+      "cheap": "openai/gpt-4.1-mini",
+      "expensive": "openai/gpt-4.1"
+    },
+    "ollama_metadata": null
+  },
+  "embedding_model": "chroma-default/all-MiniLM-L6-v2@sha256:913d7300ceae3b2dbc2c50d1de4baacab4be7b9380491c27fab7418616a16ec3",
+  "procedural_prompt": {
+    "version": "system_v5",
+    "sha256": "26001077c6df0dfdf0b03230dbcf193ed8b3473749b09646b7066c4f847a08d9"
+  },
+  "runtime": {
+    "python": "3.14.6",
+    "platform": "macOS-15.7.3-arm64-arm-64bit-Mach-O",
+    "packages": {
+      "chromadb": "1.5.9",
+      "jsonschema": "4.26.0",
+      "numpy": "2.5.5",
+      "onnxruntime": "1.32.0",
+      "mcp": "1.29.1",
+      "pydantic": "2.14.4",
+      "pytest": "9.2.0",
+      "python-dotenv": "1.2.4",
+      "requests": "2.34.2",
+      "tokenizers": "0.23.3"
+    }
+  },
+  "source": {
+    "git_revision": "3e0c0ce899b18cb93496170d2459d03140ec5f34",
+    "code_sha256": "f1df2f9f69e0bfa0caff2c20f801783062a5a946240d9d1c0568e6cb28a3520c",
+    "note": "git_revision is null when the submitted directory has no Git metadata"
+  },
+  "scoring": {
+    "correct_column": "expected status plus required/one-of/forbidden tool constraints",
+    "answer_review": "full answer and predefined prose outcome are retained in review.jsonl for human audit",
+    "cost": "provider-reported OpenRouter usage cost"
+  }
+}

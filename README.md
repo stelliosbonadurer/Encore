@@ -626,5 +626,7 @@ the evaluation, and no fix could be checked live after the credit ran out):
   unknown; a MusicBrainz outage blocks matching and verification, so no playlist can be saved.
 - **No setlist.fm attribution in answers:** answers built from setlist.fm data do not include
   the setlist.fm source link its terms ask for.
-- **The real save was not run with the patterns on:** G01's approved save happened on the
-  pre-pattern baseline; every evaluation run declined its write.
+- **No real save in the evaluation:** every evaluation run declined its write. The only
+  approved save with all patterns on is the recorded demo, after the evaluation
+  (`traces/2026-12-06_demo_video_session.jsonl` lines 165, 167, 178); the earlier G01 save was
+  on the pre-pattern baseline.

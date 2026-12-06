@@ -1,14 +1,16 @@
 # Curated traces
 
-Twenty-one sessions copied unchanged from local runs (`data/traces/`, which is not committed).
+Twenty-three sessions copied unchanged from local runs (`data/traces/`, which is not committed).
 One JSON event per line; line numbers below count from 1. All runs were online through
 OpenRouter (`openai/gpt-4.1-mini` cheap tier; `openai/gpt-4.1` final answer and validator judge
-from 2026-12-02 on), with setlist-mcp 1.2.0 over stdio and account writes off: every write
-the agent proposed was declined at the approval gate.
+from 2026-12-02 on), with setlist-mcp 1.2.0 over stdio. Account writes were off in every run
+except the recorded demo: every other write the agent proposed was declined at the approval gate.
 
 Code versions: `eval_*` files are the final evaluation on `3e0c0ce`; `regression_H05` is on
-`c20a907` (same system code). Older files are earlier development runs and are kept because
-the README cites them as the failures that justify each pattern.
+`c20a907` (same system code). The two `2026-12-06_demo_*` files are the demo rehearsal (system
+code as `c20a907`) and the recorded demo (with the F28 fix, as in `9ba59cf`). Older files are
+earlier development runs and are kept because the README cites them as the failures that
+justify each pattern.
 
 Traces hold no keys, headers or user identity. They do hold each request's final answer and,
 for a warm-up playlist, the computed draft.
@@ -37,3 +39,18 @@ for a warm-up playlist, the computed draft.
 | F26: Validator failed open on a known-wrong answer | `2026-12-03_eval_FB2_minus_multiagent_run2.jsonl` | `01e92e45-f978-4aac-a855-f00a0db25d33` | 44, 47 revise; 50 `validator_error`; 51 `final` answered |
 | Validator false positives on right answers (G02, ablation) | `2026-12-03_eval_G02_minus_reflexion.jsonl`, `2026-12-03_eval_G02_minus_multiagent.jsonl` | `c97f9096-990b-4c28-955e-41a7e6485c0a`, `eea904b6-a9f7-4e78-a914-520b09b56578` | 27 and 20 `validator` revise; 30 and 23 pass |
 | F27: regression the patterns cause | `2026-12-03_regression_H05.jsonl` | `64e9293f-18ac-4d7b-b815-a4f3147cc584` | 8 empty `get_fresh_releases`; 10, 26 `reflection`; 31 `validator` revise; 33 `final` low confidence |
+| F28: an added "The" hid the saved listening history (found after the evaluation) | `2026-12-06_demo_rehearsal_G01_the_artist.jsonl` | `29cd93e8-52e6-421e-a8fe-3af27e75b5c0` | 28 `get_listened_tracks` for "The Kitchen Dwellers"; 40 `fit_warmup_playlist` fails (no history); 48-49 artist MBID passed to `verify_recordings`; 57-58 required worker failed; 65 `final` `stuck` |
+
+## Recorded demo (Part 10)
+
+`2026-12-06_demo_video_session.jsonl`, session `23f2ea40-f81d-4009-80b5-2cf01522426a`, one uncut
+take, writes allowed with per-write approval. Six requests:
+
+| Request | What happens | Lines |
+|---|---|---|
+| R1 `69d5b30f-…` | Warm-up draft, no write | 1 `mcp_init`, 2 `mcp_list`; 6 `plan`; 9, 23 `agent_msg`; 13, 17 `mcp_call`; 40 `draft`; 51 `validator` revise, 54 pass; 55 `final` answered |
+| R2 `a07ec93d-…` | Save approved, but proposed under the earlier title, so the existing playlist was reused and the playlist worker reported failure | 99 `create_playlist` proposed; 101 `approval` approved; 104-105 worker failed; 108, 111, 114 `validator` revise; 115 `final` `stuck` |
+| R3 `b1396bde-…` | Save approved and made, all patterns on | 154 `draft`; 165 `create_playlist` proposed; 167 `approval` approved; 170 report ok; 178 `final` answered |
+| R4 `b83a7649-…` | MCP server stopped: graceful degradation | 189 `mcp_call` fatal (connection closed); 191-192 required worker failed; 196 `final` `stuck`, feature reported unavailable |
+| R5 `4a7c66c3-…` | Follow-up about the playlist (single agent) | 202, 205, 208 `validator` revise; 209 `final` `answered_low_confidence` |
+| R6 `1f4b8970-…` | Session end | 216 `final`; 219 `memory_write` (episodic summary at session close) |

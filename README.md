@@ -21,6 +21,10 @@ The final adds one MCP feature and three agent patterns to the midterm agent.
   validator's judge. The offline (local model) mode is kept from the midterm; no final result uses it.
 - **Code evaluated:** `3e0c0ce` (feature set and ablations) and `c20a907` (regression; the same
   system code). `f49b913` changes only the evaluation runner and was never used in a live run.
+  One fix came after the evaluation: F28, found while rehearsing the demo (an artist name with
+  an added "The" hid the saved listening history, so no draft was built). Artist names are now
+  compared without case, punctuation or a leading "The" (`titles.artist_matches`). It is covered by
+  unit tests; the evaluation results are from the code before it.
 - **Evidence:** curated traces with an index in [`traces/`](traces/README.md); results in
   [`evaluation/results/`](evaluation/results/).
 

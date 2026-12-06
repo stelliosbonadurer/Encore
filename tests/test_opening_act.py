@@ -512,6 +512,50 @@ def test_unknown_lengths_are_left_out_and_reported():
 # --- Hand-offs from existing tools ----------------------------------------------------
 
 
+def test_fit_finds_a_history_saved_under_the_name_with_the(tmp_path):
+    # F28: the listening worker asked for "The Kitchen Dwellers"; the fit then found no history.
+    tools, store = prepared()
+    store.save_history(history(played("song 1"), artist="The Kitchen Dwellers"))
+    result = tools.fit_warmup_playlist(KD)
+    assert result.success
+    assert mbid(1) not in result.data["recording_mbids"]
+
+
+def test_listened_tracks_filter_ignores_a_leading_the():
+    # F28: the filter "The Kitchen Dwellers" must keep plays credited to "Kitchen Dwellers".
+    listens = [
+        {
+            "listened_at": NOW_S - 60 - n,
+            "track_metadata": {"artist_name": name, "track_name": f"T{n}", "mbid_mapping": None},
+        }
+        for n, name in enumerate(["Kitchen Dwellers", "Someone Else"])
+    ]
+    client = QueueClient(
+        (200, {"payload": {"listens": listens}}, {}), (200, {"payload": {"listens": []}}, {})
+    )
+    read = ReadTools(client, "student", now=lambda: NOW_S)
+    result = read.get_listened_tracks(14, artist="The Kitchen Dwellers")
+    assert [row["artist"] for row in result.data["tracks"]] == ["Kitchen Dwellers"]
+
+
+@pytest.mark.parametrize(
+    ("wanted", "name", "expected"),
+    [
+        ("The Kitchen Dwellers", "Kitchen Dwellers", True),
+        ("Kitchen Dwellers", "The Kitchen Dwellers", True),
+        ("kitchen", "Kitchen Dwellers", True),
+        ("", "Anyone", True),
+        ("Bela Fleck", "Béla Fleck", True),
+        ("Old 97's", "Kitchen Dwellers", False),
+        ("The Band", "Theband", False),
+    ],
+)
+def test_artist_matches(wanted, name, expected):
+    from encore.titles import artist_matches
+
+    assert artist_matches(wanted, name) is expected
+
+
 def test_listened_tracks_hands_over_every_row_not_the_truncated_list():
     listens = [
         {

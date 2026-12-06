@@ -59,3 +59,20 @@ def fold_text(text: str) -> str:
     text = text.replace("'", "").replace("’", "")
     text = _PUNCTUATION.sub(" ", text)
     return _SPACES.sub(" ", text).strip()
+
+
+def artist_key(name: str | None) -> str:
+    """Return an artist comparison key: folded text without a leading "the"."""
+    text = fold_text(name or "")
+    return text[4:] if text.startswith("the ") else text
+
+
+def artist_matches(wanted: str | None, artist_name: str | None) -> bool:
+    """Say whether an artist filter names this artist ("The X" and "X" are the same).
+
+    An empty filter matches every artist. A filter may be part of the name, in whole
+    words ("kitchen" matches "Kitchen Dwellers"; "band" does not match "Theband").
+    """
+    words = artist_key(wanted).split()
+    name = artist_key(artist_name).split()
+    return any(name[i : i + len(words)] == words for i in range(len(name) - len(words) + 1))

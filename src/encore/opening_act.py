@@ -23,7 +23,7 @@ from encore.api_client import MB_API, SLOW_READ_TIMEOUT_S, ApiClient
 from encore.contracts import ToolResult, classify_status, fail, ok
 from encore.mcp_client.results import wrap_untrusted
 from encore.session_state import clean_label
-from encore.titles import normalize_title
+from encore.titles import artist_matches, normalize_title
 from encore.tool_catalog import ToolSpec
 from encore.tracing import TraceWriter
 
@@ -562,10 +562,9 @@ class OpeningActTools:
 
     def _history_for(self, artist_name: str, days: int) -> dict[str, Any] | None:
         """Return the newest saved history that covers these days and this artist."""
-        name = artist_name.casefold()
         for history in reversed(self._store.histories):
-            wanted = (history.get("artist_filter") or "").casefold()
-            if history["window_days"] >= days and wanted in name:
+            wanted = history.get("artist_filter") or ""
+            if history["window_days"] >= days and artist_matches(wanted, artist_name):
                 return history
         return None
 

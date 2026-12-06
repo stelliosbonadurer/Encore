@@ -16,7 +16,7 @@ from encore.contracts import ToolResult, classify_status, fail, ok
 from encore.playlist_policy import PLAYLIST_PREFIX
 from encore.session_state import SessionEvidence, clean_label
 from encore.tool_catalog import READ_TOOL_SPECS
-from encore.titles import normalize_title
+from encore.titles import artist_matches, normalize_title
 
 # get_listened_tracks pages ListenBrainz backwards in pages of this size and
 # stops after MAX_LISTEN_PAGES, so one call can never become unbounded.
@@ -147,7 +147,7 @@ class ReadTools:
             return fail("input", "LISTENBRAINZ_USER is not configured.")
         now = int(self._now())
         window_start = now - days * 86_400
-        artist_key = artist.strip().casefold()
+        artist_filter = artist.strip()
         rows: dict[tuple[str, str], dict[str, Any]] = {}
         listen_count = 0
         oldest_seen: int | None = None
@@ -177,7 +177,7 @@ class ReadTools:
                     continue
                 metadata = item["track_metadata"]
                 artist_name = metadata.get("artist_name") or ""
-                if artist_key and artist_key not in artist_name.casefold():
+                if artist_filter and not artist_matches(artist_filter, artist_name):
                     continue
                 listen_count += 1
                 track = metadata.get("track_name") or ""

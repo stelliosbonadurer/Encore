@@ -212,7 +212,7 @@ def test_only_this_configurations_spoiled_first_runs_are_rerun(tmp_path):
     "argv",
     [
         ["--dataset", "feature", "--rerun-service-failures"],
-        ["--rerun-service-failures", "--resume"],
+        ["--rerun-service-failures"],
         ["--dataset", "feature", "--rerun-service-failures", "--resume", "--ids", "G01"],
     ],
 )
@@ -221,6 +221,27 @@ def test_reruns_need_resume_and_choose_their_own_requests(monkeypatch, tmp_path,
     monkeypatch.setattr("sys.argv", ["runner", "--output-name", "x", *argv])
     with pytest.raises(SystemExit, match="rerun-service-failures"):
         runner.main()
+
+
+def test_midterm_reruns_take_only_spoiled_first_runs(monkeypatch, tmp_path):
+    """The midterm set can be rerun too, once, with no variance repeats."""
+    monkeypatch.setattr(runner, "RUNS_DIR", tmp_path)
+    folder = tmp_path / "reg"
+    folder.mkdir()
+    runner._write_csv(folder / "results.csv", [])
+    (folder / "review.jsonl").write_text(
+        json.dumps({"request_id": "H01", "run": 1, "config": "full", "service_failures": ["x"]})
+    )
+    started = []
+    monkeypatch.setattr(runner, "_compose_trial", lambda **kw: started.append(kw) or 1 / 0)
+    monkeypatch.setattr(runner, "_live_setup_assessment", lambda *a, **k: {"status": "met"})
+    monkeypatch.setattr(
+        "sys.argv",
+        ["runner", "--output-name", "reg", "--resume", "--rerun-service-failures", "--mode", "online"],
+    )
+    with pytest.raises(ZeroDivisionError):
+        runner.main()
+    assert [(kw["case_id"], kw["run"]) for kw in started] == [("H01", 2)]
 
 
 # --- MusicBrainz cache --------------------------------------------------------------

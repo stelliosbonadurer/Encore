@@ -846,7 +846,8 @@ def parse_args() -> argparse.Namespace:
         "--rerun-service-failures",
         action="store_true",
         help=(
-            "With --resume: run once more, as run 2, the trials of this configuration "
+            "With --resume: run once more, as run 2 and without variance repeats, the "
+            "trials of this configuration "
             "that an outside service failed. Both rows are kept."
         ),
     )
@@ -956,8 +957,8 @@ def main() -> int:
         }
 
     if args.rerun_service_failures:
-        if not args.resume or not feature or args.ids:
-            raise SystemExit("--rerun-service-failures needs --resume and the feature set")
+        if not args.resume or args.ids:
+            raise SystemExit("--rerun-service-failures needs --resume and no --ids")
         selected_ids = _spoiled_ids(review_path, config)
         if not selected_ids:
             raise SystemExit(f"no trial of {config} met a service failure")
@@ -1014,7 +1015,7 @@ def main() -> int:
     trials: list[tuple[dict[str, Any], int]] = []
     for request_id in selected_ids:
         trials.append((by_id[request_id], 2 if args.rerun_service_failures else 1))
-    if not base_only:
+    if not base_only and not args.rerun_service_failures:
         for request_id in DEFAULT_VARIANCE_IDS:
             if request_id in selected_ids:
                 trials.extend((by_id[request_id], run) for run in (2, 3))
